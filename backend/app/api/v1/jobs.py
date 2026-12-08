@@ -8,9 +8,9 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from pydantic import TypeAdapter
 
-from app.api.deps import JobServiceDep, RequestContextDep, VerifiedAuthDep
+from app.api.deps import JobServiceDep, RequestContextDep, SearchServiceDep, VerifiedAuthDep
 from app.api.forms import validate_form_field
-from app.api.presenters import file_response, job_detail, job_summary
+from app.api.presenters import file_response, job_detail, job_evidence_response, job_summary
 from app.schemas.common import Page
 from app.schemas.documents import (
     CreateJobFromTextRequest,
@@ -21,6 +21,7 @@ from app.schemas.documents import (
     ShortLine,
     UpdateJobRequest,
 )
+from app.schemas.search import JobEvidenceResponse
 from app.services.jobs import JobUpdate
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -141,6 +142,36 @@ async def replace_requirements(
 )
 async def retry_job(job_id: uuid.UUID, auth: VerifiedAuthDep, service: JobServiceDep) -> JobSummary:
     return job_summary(await service.retry(user_id=auth.user.id, job_id=job_id))
+
+
+@router.post(
+    "/{job_id}/reindex",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=JobSummary,
+    summary="Re-chunk and re-embed a processed job description",
+)
+async def reindex_job(
+    job_id: uuid.UUID, auth: VerifiedAuthDep, service: SearchServiceDep
+) -> JobSummary:
+    return job_summary(await service.reindex_job(user_id=auth.user.id, job_id=job_id))
+
+
+@router.get(
+    "/{job_id}/evidence",
+    response_model=JobEvidenceResponse,
+    summary="For each requirement, the passages of a resume version that support it",
+)
+async def job_evidence(
+    job_id: uuid.UUID,
+    auth: VerifiedAuthDep,
+    service: SearchServiceDep,
+    resume_version_id: uuid.UUID,
+    top_k: Annotated[int, Query(ge=1, le=10)] = 3,
+) -> JobEvidenceResponse:
+    evidence = await service.job_evidence(
+        user_id=auth.user.id, job_id=job_id, resume_version_id=resume_version_id, top_k=top_k
+    )
+    return job_evidence_response(evidence, model=service.embedding_model, dim=service.embedding_dim)
 
 
 @router.get(

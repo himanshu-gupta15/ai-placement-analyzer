@@ -4,9 +4,10 @@
 
 | Variable | Meaning |
 |---|---|
-| `EMBEDDING_PROVIDER` | `openai`, `gemini`, or `fake` (tests/offline dev; rejected in production) |
+| `EMBEDDING_PROVIDER` | `openai`, `gemini`, `huggingface`, or `fake` (offline feature hashing for tests/dev; rejected in production) |
 | `EMBEDDING_MODEL` | Provider model name, for example `text-embedding-3-small` or `gemini-embedding-001` |
-| `EMBEDDING_DIM` | Vector size requested from the provider |
+| `EMBEDDING_DIM` | Vector size requested from the provider (Hugging Face models have a fixed size, e.g. MiniLM-L6 = 384) |
+| `EMBEDDING_BATCH_SIZE`, `EMBEDDING_TIMEOUT_S`, `EMBEDDING_MAX_RETRIES` | Batching, per-call timeout and retries for transient errors (see [RAG.md §3](RAG.md#3-embedding-providers)) |
 
 Startup validation (`app/core/config.py`) rejects:
 - a dimension above **2000**, the pgvector limit for HNSW indexes on `vector`. Request reduced dimensions from the provider instead; both OpenAI `text-embedding-3-*` and Gemini `gemini-embedding-001` support this.
@@ -50,7 +51,12 @@ Changing provider, model or dimension makes existing vectors incompatible with n
    uv run python -m app.cli ensure-vector-index --dim 768
    ```
 3. **Update `.env`** (`EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`) and restart the API and worker.
-4. **Re-embed existing chunks** with the new model. The `reembed` command arrives with the RAG pipeline in Phase 5. Until a document is re-embedded, retrieval ignores its old-model chunks, and analyses fall back to deterministic matching, which is flagged as degraded.
+4. **Re-embed existing documents** with the new model. With the worker running:
+   ```bash
+   uv run python -m app.cli reembed --dry-run   # how many documents are outdated
+   uv run python -m app.cli reembed             # mark them pending and queue index jobs
+   ```
+   A document is outdated when its chunks are missing, failed, or come from another model, dimension or text version. Each pass handles up to `--limit` documents per type (default 1000); re-run it until it reports 0. Until a document is re-embedded, vector search ignores its old-model chunks: keyword and exact-term search still find them, and `/jobs/{id}/evidence` answers `409 DOCUMENT_NOT_READY` for that resume. Single documents can be re-indexed through `POST …/reindex`.
 5. **Drop the old index** once `vector-status` shows no chunks left for the old dimension:
    ```bash
    uv run python -m app.cli drop-vector-index --dim 1536

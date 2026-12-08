@@ -17,6 +17,7 @@ from fastapi import Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.rag.retrieval import Retriever
 from app.api.cookies import CSRF_HEADER, CookieNames
 from app.core.config import Settings
 from app.core.errors import ErrorCode, ForbiddenError
@@ -32,6 +33,7 @@ from app.services.files import FileLifecycle
 from app.services.health import HealthService
 from app.services.jobs import JobService
 from app.services.resumes import ResumeService
+from app.services.search import SearchService
 from app.services.users import UserService
 from app.storage import FileStorage
 from app.tasks.queue import TaskQueue
@@ -249,6 +251,33 @@ def get_job_service(
 
 ResumeServiceDep = Annotated[ResumeService, Depends(get_resume_service)]
 JobServiceDep = Annotated[JobService, Depends(get_job_service)]
+
+
+def get_retriever(request: Request) -> Retriever:
+    retriever: Retriever = request.app.state.retriever
+    return retriever
+
+
+RetrieverDep = Annotated[Retriever, Depends(get_retriever)]
+
+
+def get_search_service(
+    session: DbSession,
+    settings: SettingsDep,
+    retriever: RetrieverDep,
+    limiter: RateLimiterDep,
+    dispatcher: DispatcherDep,
+) -> SearchService:
+    return SearchService(
+        session=session,
+        settings=settings,
+        retriever=retriever,
+        limiter=limiter,
+        dispatcher=dispatcher,
+    )
+
+
+SearchServiceDep = Annotated[SearchService, Depends(get_search_service)]
 
 
 def get_user_service(

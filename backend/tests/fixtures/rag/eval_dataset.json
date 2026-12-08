@@ -1,0 +1,27 @@
+{
+  "description": "Retrieval eval for one user's corpus. A retrieved chunk is relevant to a query if it contains one of the query's markers (case-insensitive). Run: uv run pytest tests/integration/test_rag_eval.py -s",
+  "k": 5,
+  "corpus": {
+    "resumes": ["resume_standard.pdf", "resume_two_column.pdf"],
+    "job_descriptions": [
+      "job_backend.txt",
+      "Data Engineer at Riverstone Retail\n\nAbout the role\nYou will build batch and streaming data pipelines for our retail analytics team.\n\nResponsibilities\n- Build Airflow DAGs that load sales data into Snowflake\n- Maintain Spark jobs that aggregate clickstream events\n- Partner with analysts to define data quality checks\n\nRequirements\n- 3+ years with Python and SQL\n- Experience with Apache Spark and Airflow\n- Comfortable with dbt and dimensional modelling\n\nNice to have\n- Exposure to Kafka Connect\n- Experience with Tableau dashboards\n",
+      "Frontend Engineer at Lumen Health\n\nAbout the role\nBuild accessible patient-facing web apps used by thousands of clinics.\n\nResponsibilities\n- Ship React and TypeScript features end to end\n- Improve Core Web Vitals and accessibility (WCAG 2.1 AA)\n- Write component tests with React Testing Library\n\nRequirements\n- 2+ years of React and TypeScript\n- Strong CSS and responsive design skills\n- Experience consuming REST or GraphQL APIs\n\nNice to have\n- Next.js and server-side rendering\n- Design systems experience\n"
+    ]
+  },
+  "queries": [
+    {"query": "Kubernetes migration experience", "document_type": "resume", "relevant": ["Migrated 40 services to Kubernetes"]},
+    {"query": "built a FastAPI backend service during an internship", "document_type": "resume", "relevant": ["Built a FastAPI service"]},
+    {"query": "teaching or mentoring students", "document_type": "resume", "relevant": ["Led weekly lab sessions"]},
+    {"query": "cloud certifications", "document_type": "resume", "relevant": ["AWS Certified Cloud Practitioner", "Certified Kubernetes Administrator"]},
+    {"query": "automating on-call runbooks in Go", "document_type": "resume", "relevant": ["automating runbooks in Go"]},
+    {"query": "machine learning anomaly detection project", "document_type": "resume", "relevant": ["isolation forest"]},
+    {"query": "hackathon win", "document_type": "resume", "relevant": ["Smart Campus Hackathon"]},
+    {"query": "computer science degree", "relevant": ["B.Tech in Computer Science", "Bachelor's degree in Computer Science"]},
+    {"query": "Docker and CI/CD pipelines", "relevant": ["Docker and CI/CD", "GitHub Actions CI"]},
+    {"query": "event streaming with Kafka", "document_type": "job_description", "relevant": ["Kafka or other event streaming", "Kafka Connect"]},
+    {"query": "Airflow and Spark data pipelines", "document_type": "job_description", "relevant": ["Airflow DAGs", "Apache Spark and Airflow"]},
+    {"query": "React TypeScript accessibility", "document_type": "job_description", "relevant": ["React and TypeScript", "accessibility (WCAG"]},
+    {"query": "PostgreSQL schema design", "document_type": "job_description", "relevant": ["PostgreSQL schema design"]}
+  ]
+}

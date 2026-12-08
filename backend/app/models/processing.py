@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from app.db.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin, str_enum
-from app.models.enums import DocumentType, ProcessingStatus
+from app.models.enums import DocumentType, EmbeddingStatus, ProcessingStatus
 
 
 class ProcessingStateMixin:
@@ -69,6 +69,32 @@ class ProcessingStateMixin:
     )
 
 
+class EmbeddingStateMixin:
+    """Chunking + embedding state; runs after processing completes (see app.services.indexing).
+
+    NULL status means "not indexed yet" (the document has not finished processing).
+    `embedding_model`/`embedding_dim`/`embedding_text_sha256` describe the chunks
+    currently stored, so a model or text change is detectable.
+    """
+
+    @declared_attr
+    @classmethod
+    def embedding_status(cls) -> Mapped[EmbeddingStatus | None]:
+        return mapped_column(str_enum(EmbeddingStatus, "embedding_status"))
+
+    embedding_model: Mapped[str | None] = mapped_column(String(160))
+    embedding_dim: Mapped[int | None] = mapped_column(Integer)
+    embedding_text_sha256: Mapped[str | None] = mapped_column(String(64))
+    embedding_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    embedding_error: Mapped[str | None] = mapped_column(String(64))
+    embedding_queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    embedding_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    embedded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    chunk_count: Mapped[int | None] = mapped_column(Integer)
+
+
 def processing_indexes(table: str) -> tuple[Any, ...]:
     return (
         # The recovery sweeper scans only unfinished rows.
@@ -79,6 +105,12 @@ def processing_indexes(table: str) -> tuple[Any, ...]:
             postgresql_where=text("status IN ('uploaded', 'pending', 'processing')"),
         ),
         CheckConstraint("attempt_count >= 0", name="attempt_count_non_negative"),
+        Index(
+            f"ix_{table}_embedding_unfinished",
+            "embedding_status",
+            "embedding_queued_at",
+            postgresql_where=text("embedding_status IN ('pending', 'processing')"),
+        ),
     )
 
 

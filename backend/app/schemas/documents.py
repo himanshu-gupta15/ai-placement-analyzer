@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.models.enums import (
+    EmbeddingStatus,
     ExperienceLevel,
     JobSource,
     ProcessingStatus,
@@ -64,6 +65,20 @@ class ProcessingState(BaseModel):
     processed_at: datetime | None
 
 
+class IndexingState(BaseModel):
+    """Chunking/embedding for retrieval; separate from processing (never fails a document)."""
+
+    status: EmbeddingStatus | None = Field(
+        description="null until processing completes; then pending/processing/completed/failed"
+    )
+    embedding_model: str | None
+    embedding_dim: int | None
+    chunk_count: int | None
+    error_code: str | None
+    attempt_count: int
+    embedded_at: datetime | None
+
+
 class EvidenceSpan(BaseModel):
     quote: str
     char_start: int
@@ -104,6 +119,7 @@ class ResumeVersionSummary(BaseModel):
     sha256: str
     created_at: datetime
     processing: ProcessingState
+    indexing: IndexingState
 
 
 class ResumeSectionResponse(BaseModel):
@@ -217,6 +233,7 @@ class JobSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     processing: ProcessingState
+    indexing: IndexingState
 
 
 class JobDetail(JobSummary):

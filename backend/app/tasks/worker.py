@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 from arq import cron
 from arq.connections import RedisSettings
 
+from app.ai.embeddings import create_embedding_provider
 from app.ai.providers import create_extractor
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
@@ -24,10 +25,16 @@ from app.documents.ocr import create_ocr_engine
 from app.services.dispatch import ProcessingDispatcher
 from app.services.email import SmtpEmailSender
 from app.services.files import FileLifecycle
+from app.services.indexing import DocumentIndexer
 from app.services.processing import DocumentProcessor
 from app.services.recovery import DocumentRecovery
 from app.storage import create_storage
-from app.tasks.documents import process_document, purge_deleted_files, recover_stalled_documents
+from app.tasks.documents import (
+    index_document,
+    process_document,
+    purge_deleted_files,
+    recover_stalled_documents,
+)
 from app.tasks.email import send_email
 from app.tasks.maintenance import purge_expired_tokens
 from app.tasks.queue import TaskQueue
@@ -68,6 +75,12 @@ def build_document_context(ctx: dict[str, Any], settings: Any = None) -> None:
         extractor=create_extractor(settings),
         ocr=create_ocr_engine(settings),
         settings=settings,
+        on_completed=dispatcher.enqueue_indexing,
+    )
+    ctx["document_indexer"] = DocumentIndexer(
+        sessionmaker=sessionmaker,
+        embeddings=create_embedding_provider(settings),
+        settings=settings,
     )
     ctx["document_recovery"] = DocumentRecovery(
         sessionmaker=sessionmaker, dispatcher=dispatcher, settings=settings
@@ -85,6 +98,7 @@ class WorkerSettings:
         purge_expired_tokens,
         send_email,
         process_document,
+        index_document,
         recover_stalled_documents,
         purge_deleted_files,
     ]

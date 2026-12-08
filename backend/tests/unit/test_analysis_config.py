@@ -41,6 +41,10 @@ def test_snapshot_contains_all_reproducibility_fields() -> None:
         "chunk_overlap",
         "retrieval_top_k",
         "retrieval_min_similarity",
+        "chunking_strategy",
+        "retrieval_hybrid",
+        "retrieval_candidate_k",
+        "retrieval_reranker",
     ):
         assert field in data
 
@@ -62,6 +66,10 @@ def test_config_hash_is_stable_for_same_settings() -> None:
         {"chunk_size": 900},
         {"retrieval_top_k": 7},
         {"retrieval_min_similarity": 0.5},
+        {"chunking_strategy": "recursive"},
+        {"retrieval_hybrid": False},
+        {"retrieval_candidate_k": 40},
+        {"retrieval_reranker": "none"},
     ],
 )
 def test_any_config_change_changes_config_and_input_hash(change: dict[str, object]) -> None:

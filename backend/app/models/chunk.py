@@ -6,6 +6,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
+    Computed,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -15,7 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum
@@ -61,6 +62,13 @@ class DocumentChunk(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index(None, "user_id", "document_type", "resume_version_id"),
         Index(None, "user_id", "document_type", "job_description_id"),
         Index(None, "embedding_model", "embedding_dim"),
+        # Re-use of vectors already computed for identical text (same owner and model).
+        Index(None, "user_id", "content_hash", "embedding_model"),
+        Index("ix_document_chunks_content_tsv", "content_tsv", postgresql_using="gin"),
+        CheckConstraint(
+            "page_start IS NULL OR page_end IS NULL OR page_start <= page_end",
+            name="page_range_valid",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -77,6 +85,18 @@ class DocumentChunk(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     char_start: Mapped[int] = mapped_column(Integer, nullable=False)
     char_end: Mapped[int] = mapped_column(Integer, nullable=False)
     token_count: Mapped[int | None] = mapped_column(Integer)
+    section_name: Mapped[str | None] = mapped_column(String(120))
+    page_start: Mapped[int | None] = mapped_column(Integer)
+    page_end: Mapped[int | None] = mapped_column(Integer)
+    # SHA-256 of the exact text that was embedded (section name + content).
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    # Maintained by PostgreSQL for keyword retrieval (hybrid search).
+    content_tsv: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(section_name, '') || ' ' || content)", persisted=True
+        ),
+    )
     embedding: Mapped[list[float] | None] = mapped_column(Vector())
     embedding_dim: Mapped[int | None] = mapped_column(Integer)
     embedding_model: Mapped[str | None] = mapped_column(String(160))

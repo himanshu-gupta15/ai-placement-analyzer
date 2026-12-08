@@ -34,7 +34,18 @@ class LLMProvider(StrEnum):
 class EmbeddingProvider(StrEnum):
     OPENAI = "openai"
     GEMINI = "gemini"
-    FAKE = "fake"
+    HUGGINGFACE = "huggingface"  # Hugging Face Inference API (feature extraction)
+    FAKE = "fake"  # deterministic hashed features: tests and offline development only
+
+
+class ChunkingStrategy(StrEnum):
+    SECTION = "section"  # never cross section boundaries; keep entries together
+    RECURSIVE = "recursive"  # plain recursive character splitting of the whole text
+
+
+class RerankStrategy(StrEnum):
+    NONE = "none"
+    LEXICAL = "lexical"  # re-order candidates by query-term coverage (no extra API calls)
 
 
 # Known embedding models and the dimension range each can produce.
@@ -46,6 +57,11 @@ KNOWN_EMBEDDING_MODELS: dict[tuple[EmbeddingProvider, str], tuple[int, int]] = {
     (EmbeddingProvider.OPENAI, "text-embedding-ada-002"): (1536, 1536),
     (EmbeddingProvider.GEMINI, "gemini-embedding-001"): (128, 3072),
     (EmbeddingProvider.GEMINI, "text-embedding-004"): (1, 768),
+    # Hugging Face models have a fixed output size.
+    (EmbeddingProvider.HUGGINGFACE, "sentence-transformers/all-MiniLM-L6-v2"): (384, 384),
+    (EmbeddingProvider.HUGGINGFACE, "sentence-transformers/all-mpnet-base-v2"): (768, 768),
+    (EmbeddingProvider.HUGGINGFACE, "BAAI/bge-small-en-v1.5"): (384, 384),
+    (EmbeddingProvider.HUGGINGFACE, "BAAI/bge-base-en-v1.5"): (768, 768),
 }
 
 
@@ -111,17 +127,29 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=3, ge=0, le=10)
     openai_api_key: SecretStr | None = None
     google_api_key: SecretStr | None = None
+    huggingface_api_key: SecretStr | None = None
 
     # --- Embeddings ---
     embedding_provider: EmbeddingProvider = EmbeddingProvider.OPENAI
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = Field(default=1536, ge=1)
+    embedding_batch_size: int = Field(default=64, ge=1, le=2048)
+    embedding_timeout_s: float = Field(default=30.0, gt=0)
+    embedding_max_retries: int = Field(default=3, ge=0, le=10)
 
     # --- RAG / analysis ---
     chunk_size: int = Field(default=800, ge=100, le=8000)
     chunk_overlap: int = Field(default=120, ge=0)
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
     retrieval_min_similarity: float = Field(default=0.3, ge=0.0, le=1.0)
+    chunking_strategy: ChunkingStrategy = ChunkingStrategy.SECTION
+    # Combine vector search with Postgres full-text / exact-term search (rank fusion).
+    retrieval_hybrid: bool = True
+    # Candidates fetched per retriever before fusion and re-ranking.
+    retrieval_candidate_k: int = Field(default=30, ge=1, le=200)
+    retrieval_reranker: RerankStrategy = RerankStrategy.LEXICAL
+    # Per-user cap on free-text searches (each one costs an embedding call).
+    search_requests_per_hour: int = Field(default=300, ge=1)
 
     # --- Authentication ---
     # HMAC key for access JWTs and CSRF tokens. Generate with:
@@ -269,9 +297,12 @@ class Settings(BaseSettings):
         return self
 
     def _chunking_problems(self) -> list[str]:
+        problems = []
         if self.chunk_overlap >= self.chunk_size:
-            return ["CHUNK_OVERLAP must be smaller than CHUNK_SIZE"]
-        return []
+            problems.append("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        if self.retrieval_candidate_k < self.retrieval_top_k:
+            problems.append("RETRIEVAL_CANDIDATE_K must be at least RETRIEVAL_TOP_K")
+        return problems
 
     def _provider_key_problems(self) -> list[str]:
         problems = []
@@ -287,6 +318,12 @@ class Settings(BaseSettings):
             problems.append("OPENAI_API_KEY is required for the configured OpenAI provider")
         if needs_google and not _has_secret(self.google_api_key):
             problems.append("GOOGLE_API_KEY is required for the configured Gemini provider")
+        if self.embedding_provider is EmbeddingProvider.HUGGINGFACE and not _has_secret(
+            self.huggingface_api_key
+        ):
+            problems.append(
+                "HUGGINGFACE_API_KEY is required for the configured Hugging Face provider"
+            )
         return problems
 
     def _embedding_dim_problems(self) -> list[str]:

@@ -85,7 +85,7 @@ AiPlacementAnalyzer/
 │   │   │   ├── providers/   # LLM + embedding factories (OpenAI / Gemini / fake)
 │   │   │   ├── chains/      # structured-output chains (resume extract, JD extract, explain, questions, interview eval)
 │   │   │   ├── prompts/     # prompt templates as versioned files
-│   │   │   ├── retrieval/   # chunking, pgvector store, user-scoped retriever
+│   │   │   ├── rag/         # chunking, hybrid retriever (+ LangChain BaseRetriever), eval metrics
 │   │   │   ├── scoring/     # deterministic scoring engine + config (versioned)
 │   │   │   ├── skills/      # skill taxonomy (aliases, families) + matcher
 │   │   │   └── graphs/      # analysis_graph, interview_graph, state, nodes/
@@ -180,7 +180,8 @@ Unique (`session_id`, `order_index`).
 
 ### RAG and audit
 
-**document_chunks**: `id`, `user_id` FK CASCADE, `document_type` (`resume|job_description`), `resume_version_id` / `job_description_id` (composite FKs, CASCADE, nullable), `section_type`, `chunk_index`, `content`, `char_start`, `char_end`, `token_count`, `embedding` (**unsized** `vector`), `embedding_dim`, `embedding_model`, `metadata` (JSONB).
+**document_chunks**: `id`, `user_id` FK CASCADE, `document_type` (`resume|job_description`), `resume_version_id` / `job_description_id` (composite FKs, CASCADE, nullable), `section_type`, `section_name`, `chunk_index`, `content`, `char_start`, `char_end`, `page_start`, `page_end`, `token_count`, `content_hash` (SHA-256 of the embedded text, for vector reuse), `content_tsv` (generated `tsvector`, GIN-indexed, for keyword search), `embedding` (**unsized** `vector`), `embedding_dim`, `embedding_model`, `metadata` (JSONB).
+- Resume versions and job descriptions carry indexing state (`embedding_status`, model, dim, text hash, attempts, error, `chunk_count`), separate from processing state: see [RAG.md §1](RAG.md#1-indexing-lifecycle).
 - CHECK: exactly one of `resume_version_id` / `job_description_id` is set, matching `document_type`.
 - CHECK: `vector_dims(embedding) = embedding_dim`, and model and size are set whenever a vector is present.
 - One partial HNSW index per dimension, `(embedding::vector(N)) vector_cosine_ops WHERE embedding_dim = N`, managed outside the ORM (migration and CLI). B-tree indexes on (`user_id`, `document_type`, `resume_version_id`) and (`user_id`, `document_type`, `job_description_id`).
@@ -265,9 +266,12 @@ Implemented in Phase 4; full detail in [DOCUMENT_PROCESSING.md](DOCUMENT_PROCESS
 
 ## 8. RAG pipeline
 
-- **Chunking:** section-aware. Chunks never cross section boundaries, and each experience or project entry is kept as one chunk where it fits. A `RecursiveCharacterTextSplitter` is the fallback inside a section. `CHUNK_SIZE` (default 800 characters) and `CHUNK_OVERLAP` (default 120) are configurable. Metadata includes `user_id`, `document_type`, the document ID, `section_type`, and character offsets.
+Full detail: [RAG.md](RAG.md).
+
+- **Indexing** runs as its own ARQ job after processing, with its own state: an embedding outage delays search but never fails a document.
+- **Chunking:** section-aware. Chunks never cross section boundaries, and each experience or project entry is kept as one chunk where it fits. A `RecursiveCharacterTextSplitter` is the fallback inside a section; a split entry's later pieces keep its header as embedding context. `CHUNK_SIZE` (default 800 characters) and `CHUNK_OVERLAP` (default 120) are configurable. Metadata includes `user_id`, `document_type`, the document ID, section, pages and character offsets.
 - **Store:** our own repository over SQLAlchemy plus pgvector, not LangChain's `PGVector` class. The ownership filter must be a non-optional SQL predicate, and chunks must live in our normalized `document_chunks` table with real foreign keys. It is still exposed as a LangChain `BaseRetriever` so chains can use it.
-- **Retrieval:** for each JD requirement, query the top-k resume chunks with `WHERE user_id = :uid AND resume_version_id = :rv AND embedding_model = :m`, ordered by cosine distance, with a similarity floor (`RETRIEVAL_MIN_SIMILARITY`). The `user_id` comes from the authenticated job context, never from graph state that an LLM could influence.
+- **Retrieval:** hybrid. Vector search (`WHERE user_id = :uid AND … AND embedding_model = :m`, cosine distance, similarity floor `RETRIEVAL_MIN_SIMILARITY`), PostgreSQL full-text search and exact skill-term matching are fused with Reciprocal Rank Fusion, then lightly reranked; results carry source references and which method found them. For analysis, every JD requirement is a query against one resume version, with one batched embedding call. The `user_id` comes from the authenticated job context, never from graph state that an LLM could influence.
 - **Semantic similarity is evidence, not proof.** A retrieved chunk can, at most, turn a skill into a `partial` match unless deterministic matching also finds the skill. See section 10.
 - **Empty retrieval** is a normal outcome: the requirement is evaluated from deterministic matching alone, and the analysis records `retrieval_empty`.
 
@@ -396,7 +400,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 | 2 ✅ | FastAPI skeleton, settings, logging, error envelope, DB and session, all models, first Alembic migration, health checks, docker-compose (pgvector, Redis, Mailpit) | Migration up/down, health test |
 | 3 ✅ | Auth (register, login, refresh rotation, logout, email verification, forgot/reset, profile, account deletion), rate limiting, CSRF, audit log | Auth and authorization tests |
 | 4 ✅ | Upload validation, storage, PDF/DOCX extraction, normalization, sectionizer, structured extraction with evidence verification, background processing, resume and JD services and endpoints | Fixture-driven extraction, processing-reliability and file-lifecycle tests; Docker end-to-end |
-| 5 | Provider factories, structured extraction chains, chunking, pgvector store and retriever | Retrieval and isolation tests |
+| 5 ✅ | Embedding providers (OpenAI, Gemini, Hugging Face, offline), section-aware chunking, background indexing, hybrid pgvector + full-text retrieval, search/evidence/reindex API, eval dataset | Retrieval, isolation, failure-mode and eval (Recall@K, Precision@K, MRR) tests; Docker end-to-end |
 | 6 | Taxonomy, scoring engine, analysis graph, ARQ worker, analyses endpoints, checkpoint retry | Graph and pipeline integration tests |
 | 7 | Skill gaps and roadmap, recommendations, question generator, mock-interview graph, PDF report | Feature tests |
 | 8 | Frontend: design system, all pages wired to real APIs | Vitest suite plus manual run |

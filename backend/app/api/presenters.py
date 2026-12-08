@@ -6,8 +6,10 @@ from urllib.parse import quote
 
 from fastapi import Response
 
+from app.ai.rag.retrieval import RetrievalResult, RetrievedChunk
 from app.models import JobDescription, ResumeSection, ResumeVersion
 from app.schemas.documents import (
+    IndexingState,
     JobDetail,
     JobRequirementResponse,
     JobSummary,
@@ -19,12 +21,32 @@ from app.schemas.documents import (
     ResumeVersionSummary,
     extraction_summary,
 )
+from app.schemas.search import (
+    JobEvidenceResponse,
+    RequirementEvidence,
+    RetrievedChunkResponse,
+    SearchResponse,
+    SourceReferenceResponse,
+)
 from app.services.jobs import JobWithRequirements
 from app.services.resumes import DownloadableFile, ResumeWithVersions
+from app.services.search import JobEvidence
 
 
 def processing_state(row: ResumeVersion | JobDescription) -> ProcessingState:
     return ProcessingState.model_validate(row)
+
+
+def indexing_state(row: ResumeVersion | JobDescription) -> IndexingState:
+    return IndexingState(
+        status=row.embedding_status,
+        embedding_model=row.embedding_model,
+        embedding_dim=row.embedding_dim,
+        chunk_count=row.chunk_count,
+        error_code=row.embedding_error,
+        attempt_count=row.embedding_attempts,
+        embedded_at=row.embedded_at,
+    )
 
 
 def version_summary(version: ResumeVersion) -> ResumeVersionSummary:
@@ -39,6 +61,7 @@ def version_summary(version: ResumeVersion) -> ResumeVersionSummary:
         sha256=version.sha256,
         created_at=version.created_at,
         processing=processing_state(version),
+        indexing=indexing_state(version),
     )
 
 
@@ -95,6 +118,7 @@ def job_summary(job: JobDescription) -> JobSummary:
         created_at=job.created_at,
         updated_at=job.updated_at,
         processing=processing_state(job),
+        indexing=indexing_state(job),
     )
 
 
@@ -122,4 +146,57 @@ def file_response(file: DownloadableFile) -> Response:
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
+    )
+
+
+def retrieved_chunk(chunk: RetrievedChunk) -> RetrievedChunkResponse:
+    src = chunk.source
+    return RetrievedChunkResponse(
+        content=chunk.content,
+        source=SourceReferenceResponse(
+            chunk_id=src.chunk_id,
+            document_type=src.document_type,
+            resume_version_id=src.resume_version_id,
+            job_description_id=src.job_description_id,
+            section_type=src.section_type,
+            section_name=src.section_name,
+            chunk_index=src.chunk_index,
+            page_start=src.page_start,
+            page_end=src.page_end,
+            char_start=src.char_start,
+            char_end=src.char_end,
+        ),
+        score=chunk.score,
+        similarity=chunk.similarity,
+        methods=chunk.methods,
+        matched_terms=chunk.matched_terms,
+    )
+
+
+def search_response(result: RetrievalResult) -> SearchResponse:
+    return SearchResponse(
+        query=result.query,
+        results=[retrieved_chunk(c) for c in result.chunks],
+        embedding_model=result.embedding_model,
+        embedding_dim=result.embedding_dim,
+        degraded=result.degraded,
+    )
+
+
+def job_evidence_response(evidence: JobEvidence, *, model: str, dim: int) -> JobEvidenceResponse:
+    return JobEvidenceResponse(
+        job_description_id=evidence.job.id,
+        resume_version_id=evidence.resume_version.id,
+        requirements=[
+            RequirementEvidence(
+                requirement_id=req.id,
+                requirement_text=req.text,
+                normalized_skill=req.normalized_skill,
+                evidence=[retrieved_chunk(c) for c in result.chunks],
+            )
+            for req, result in evidence.items
+        ],
+        embedding_model=model,
+        embedding_dim=dim,
+        degraded=evidence.degraded,
     )

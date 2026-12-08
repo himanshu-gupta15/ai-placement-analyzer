@@ -4,6 +4,8 @@ python -m app.cli check-config              validate env and print a safe summar
 python -m app.cli vector-status             chunks per embedding model/dimension + indexes
 python -m app.cli ensure-vector-index [--dim N]   create the HNSW index for a dimension
 python -m app.cli drop-vector-index --dim N       drop an index no longer used
+python -m app.cli reembed [--limit N] [--dry-run] queue indexing for documents whose chunks
+                                                  are missing or from another model/dim/text
 """
 
 from __future__ import annotations
@@ -16,7 +18,8 @@ from sqlalchemy import text
 
 from app.ai.config import AnalysisConfig
 from app.core.config import ConfigurationError, Settings, get_settings
-from app.db.session import create_engine
+from app.core.redis import create_arq_redis
+from app.db.session import create_engine, create_sessionmaker, session_scope
 from app.db.vector import create_hnsw_index_sql, drop_hnsw_index_sql, indexed_dimensions
 
 
@@ -80,6 +83,42 @@ async def _run_ddl(settings: Settings, sql: str) -> None:
         await engine.dispose()
 
 
+async def _reembed(settings: Settings, *, limit: int, dry_run: bool) -> int:
+    """One pass: mark outdated documents pending and enqueue them (the worker embeds)."""
+    from app.models.enums import DocumentType
+    from app.repositories.indexing import IndexingRepository
+    from app.services.dispatch import ProcessingDispatcher
+    from app.tasks.queue import TaskQueue
+
+    engine = create_engine(settings)
+    redis = create_arq_redis(settings)
+    model, dim = settings.embedding_model, settings.embedding_dim
+    try:
+        sessionmaker = create_sessionmaker(engine)
+        dispatcher = ProcessingDispatcher(
+            sessionmaker=sessionmaker, queue=TaskQueue(redis, settings.queue_name)
+        )
+        for document_type in DocumentType:
+            async with session_scope(sessionmaker) as session:
+                ids = await IndexingRepository(session, document_type).outdated(
+                    model=model, dim=dim, limit=limit
+                )
+            queued = 0
+            if not dry_run:
+                for document_id in ids:
+                    if await dispatcher.request_indexing(
+                        document_type, document_id, model=model, dim=dim
+                    ):
+                        queued += 1
+            action = f"would queue {len(ids)}" if dry_run else f"queued {queued}"
+            print(f"{document_type.value}: {len(ids)} outdated, {action}")
+    finally:
+        await redis.aclose()
+        await engine.dispose()
+    print(f"target: {settings.embedding_provider.value}/{model} (dim {dim})")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -89,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
     ensure.add_argument("--dim", type=int, help="defaults to EMBEDDING_DIM")
     drop = sub.add_parser("drop-vector-index")
     drop.add_argument("--dim", type=int, required=True)
+    reembed = sub.add_parser("reembed")
+    reembed.add_argument("--limit", type=int, default=1000, help="per document type")
+    reembed.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     try:
@@ -113,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_run_ddl(settings, drop_hnsw_index_sql(args.dim, concurrently=True)))
         print(f"HNSW index for dimension {args.dim} dropped")
         return 0
+    if args.command == "reembed":
+        return asyncio.run(_reembed(settings, limit=args.limit, dry_run=args.dry_run))
     return 1
 
 

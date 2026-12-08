@@ -9,6 +9,7 @@ from arq import Retry
 
 from app.models.enums import DocumentType
 from app.services.files import FileLifecycle
+from app.services.indexing import DocumentIndexer
 from app.services.processing import DocumentProcessor, RetryLater
 from app.services.recovery import DocumentRecovery
 
@@ -19,6 +20,14 @@ async def process_document(ctx: dict[str, Any], kind: str, document_id: str) -> 
         return await processor.process(
             DocumentType(kind), uuid.UUID(document_id), job_id=str(ctx["job_id"])
         )
+    except RetryLater as exc:
+        raise Retry(defer=exc.defer_s) from exc
+
+
+async def index_document(ctx: dict[str, Any], kind: str, document_id: str) -> str:
+    indexer: DocumentIndexer = ctx["document_indexer"]
+    try:
+        return await indexer.index(DocumentType(kind), uuid.UUID(document_id))
     except RetryLater as exc:
         raise Retry(defer=exc.defer_s) from exc
 

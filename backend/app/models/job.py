@@ -28,10 +28,16 @@ from app.models.enums import (
     RequirementCategory,
     RequirementSource,
 )
-from app.models.processing import ProcessingStateMixin, processing_indexes
+from app.models.processing import (
+    EmbeddingStateMixin,
+    ProcessingStateMixin,
+    processing_indexes,
+)
 
 
-class JobDescription(ProcessingStateMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class JobDescription(
+    ProcessingStateMixin, EmbeddingStateMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base
+):
     __tablename__ = "job_descriptions"
     __table_args__ = (
         UniqueConstraint("id", "user_id"),

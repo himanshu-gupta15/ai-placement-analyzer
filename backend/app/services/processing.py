@@ -29,8 +29,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -56,6 +57,7 @@ from app.documents.validation import FileType
 from app.models import JobDescription, JobRequirement, ResumeSection, ResumeVersion
 from app.models.enums import (
     DocumentType,
+    EmbeddingStatus,
     ExperienceLevel,
     JobSource,
     ProcessingStage,
@@ -144,7 +146,10 @@ class DocumentProcessor:
         extractor: StructuredExtractor,
         ocr: OcrEngine,
         settings: Settings,
+        on_completed: Callable[[DocumentType, uuid.UUID, datetime], Awaitable[object]]
+        | None = None,
     ) -> None:
+        self._on_completed = on_completed
         self._sessionmaker = sessionmaker
         self._storage = storage
         self._extractor = extractor
@@ -177,7 +182,7 @@ class DocumentProcessor:
             if not claim.has_text:
                 await self._extract_text(document_type, claim)
             stage = ProcessingStage.ANALYZING
-            await self._analyze(document_type, claim)
+            completed_at = await self._analyze(document_type, claim)
         except _LeaseLost:
             log.info("processing_abandoned_document_gone")
             return "abandoned"
@@ -222,6 +227,11 @@ class DocumentProcessor:
             )
             return "failed"
         log.info("processing_completed")
+        if self._on_completed is not None:
+            try:  # indexing is best effort here; the recovery cron covers failures
+                await self._on_completed(document_type, document_id, completed_at)
+            except Exception as exc:
+                log.warning("index_dispatch_failed", error_type=type(exc).__name__)
         return "completed"
 
     # ------------------------------------------------------------------ failures
@@ -382,7 +392,7 @@ class DocumentProcessor:
 
     # ------------------------------------------------------------------ step 3: analyze
 
-    async def _analyze(self, document_type: DocumentType, claim: Claim) -> None:
+    async def _analyze(self, document_type: DocumentType, claim: Claim) -> datetime:
         async with session_scope(self._sessionmaker) as session:
             row = await self._owned(session, document_type, claim)
             text: str = row.normalized_text or ""
@@ -436,6 +446,12 @@ class DocumentProcessor:
             row.error_code = None
             row.error_message = None
             row.retryable = False
+            # Chunking + embedding follows as its own job.
+            row.embedding_status = EmbeddingStatus.PENDING
+            row.embedding_queued_at = now
+            row.embedding_attempts = 0
+            row.embedding_error = None
+        return now
 
     async def _attach_section_items(
         self, session: AsyncSession, row: ResumeVersion, verified: dict[str, Any]

@@ -14,6 +14,8 @@ from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.embeddings import create_embedding_provider
+from app.ai.rag.retrieval import Retriever
 from app.api.cookies import register_cookie_handlers
 from app.api.deps import build_security_helpers
 from app.api.v1.router import api_router
@@ -97,6 +99,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for name, helper in build_security_helpers(settings).items():
         setattr(app.state, name, helper)
     app.state.storage = create_storage(settings)
+    # Query embeddings for retrieval (same provider/model/dim as the indexer).
+    app.state.retriever = Retriever(
+        embeddings=create_embedding_provider(settings), settings=settings
+    )
 
     register_exception_handlers(app)
     register_cookie_handlers(app)

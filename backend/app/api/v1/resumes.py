@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from pydantic import TypeAdapter
 
-from app.api.deps import RequestContextDep, ResumeServiceDep, VerifiedAuthDep
+from app.api.deps import RequestContextDep, ResumeServiceDep, SearchServiceDep, VerifiedAuthDep
 from app.api.forms import validate_form_field
 from app.api.presenters import (
     file_response,
@@ -163,6 +163,22 @@ async def retry_version(
 ) -> ResumeVersionSummary:
     return version_summary(
         await service.retry(user_id=auth.user.id, resume_id=resume_id, version_id=version_id)
+    )
+
+
+@router.post(
+    "/{resume_id}/versions/{version_id}/reindex",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=ResumeVersionSummary,
+    summary="Re-chunk and re-embed a processed version",
+)
+async def reindex_version(
+    resume_id: uuid.UUID, version_id: uuid.UUID, auth: VerifiedAuthDep, service: SearchServiceDep
+) -> ResumeVersionSummary:
+    return version_summary(
+        await service.reindex_resume_version(
+            user_id=auth.user.id, resume_id=resume_id, version_id=version_id
+        )
     )
 
 

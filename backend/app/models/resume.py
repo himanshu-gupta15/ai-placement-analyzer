@@ -19,7 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum
 from app.models.enums import SectionType
-from app.models.processing import ProcessingStateMixin, processing_indexes
+from app.models.processing import (
+    EmbeddingStateMixin,
+    ProcessingStateMixin,
+    processing_indexes,
+)
 
 
 class Resume(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -48,7 +52,9 @@ class Resume(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
 
-class ResumeVersion(ProcessingStateMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ResumeVersion(
+    ProcessingStateMixin, EmbeddingStateMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base
+):
     """One uploaded file. The original lives in file storage; extracted text lives here."""
 
     __tablename__ = "resume_versions"

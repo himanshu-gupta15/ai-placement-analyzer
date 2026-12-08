@@ -98,6 +98,16 @@ class ResumeRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_version_by_id(
+        self, user_id: uuid.UUID, version_id: uuid.UUID
+    ) -> ResumeVersion | None:
+        result = await self._session.execute(
+            select(ResumeVersion).where(
+                ResumeVersion.id == version_id, ResumeVersion.user_id == user_id
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def sections(self, user_id: uuid.UUID, version_id: uuid.UUID) -> list[ResumeSection]:
         rows = await self._session.execute(
             select(ResumeSection)

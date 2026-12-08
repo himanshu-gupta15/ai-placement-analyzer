@@ -40,6 +40,10 @@ class AnalysisConfig(BaseModel):
     chunk_overlap: int
     retrieval_top_k: int
     retrieval_min_similarity: float
+    chunking_strategy: str
+    retrieval_hybrid: bool
+    retrieval_candidate_k: int
+    retrieval_reranker: str
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AnalysisConfig:
@@ -56,6 +60,10 @@ class AnalysisConfig(BaseModel):
             chunk_overlap=settings.chunk_overlap,
             retrieval_top_k=settings.retrieval_top_k,
             retrieval_min_similarity=settings.retrieval_min_similarity,
+            chunking_strategy=settings.chunking_strategy.value,
+            retrieval_hybrid=settings.retrieval_hybrid,
+            retrieval_candidate_k=settings.retrieval_candidate_k,
+            retrieval_reranker=settings.retrieval_reranker.value,
         )
 
     @property

@@ -38,7 +38,9 @@ TEST_ENV: dict[str, str] = {
     "LLM_MODEL": "fake-llm",
     "EMBEDDING_PROVIDER": "fake",
     "EMBEDDING_MODEL": "fake-embedding",
-    "EMBEDDING_DIM": "8",
+    "EMBEDDING_DIM": "256",
+    # The hashing provider's cosine scale differs from real models (see docs/RAG.md).
+    "RETRIEVAL_MIN_SIMILARITY": "0.15",
     "QUEUE_NAME": "apa-test:queue",
     "JWT_SECRET_KEY": TEST_JWT_SECRET,
     # Cheap Argon2id parameters keep the suite fast; production uses RFC 9106 defaults.
@@ -63,7 +65,8 @@ def make_settings(**overrides: Any) -> Settings:
         "llm_model": "fake-llm",
         "embedding_provider": "fake",
         "embedding_model": "fake-embedding",
-        "embedding_dim": 8,
+        "embedding_dim": 256,
+        "retrieval_min_similarity": 0.15,
         "log_level": "WARNING",
         "jwt_secret_key": TEST_JWT_SECRET,
         "argon2_time_cost": 1,

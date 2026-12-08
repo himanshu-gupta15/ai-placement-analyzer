@@ -41,6 +41,15 @@ class ProcessingStage(StrEnum):
     DONE = "done"
 
 
+class EmbeddingStatus(StrEnum):
+    """Indexing of a processed document's chunks for retrieval (separate from processing)."""
+
+    PENDING = "pending"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 class SectionType(StrEnum):
     CONTACT = "contact"
     SUMMARY = "summary"

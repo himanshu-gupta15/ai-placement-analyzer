@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 4 of 10 (resume and job description processing) is complete. Retrieval, scoring and analysis, interviews and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap).
+**Status:** Phase 5 of 10 (RAG: embeddings, indexing and hybrid retrieval) is complete. Scoring and analysis, interviews and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap).
 
 ## Architecture at a glance
 
@@ -15,7 +15,8 @@ Next.js (later phase) ──/api/*──► FastAPI ──► PostgreSQL 16 + pg
 - **One transaction per unit of work.** Each request or job runs in a single transaction: committed on success (before the response is sent), rolled back on any error.
 - **Data isolation is enforced by the database.** Child tables use composite foreign keys such as `(resume_id, user_id) → resumes(id, user_id)`, so a row can never point at another user's data.
 - **Reproducibility.** Every analysis stores its LLM and embedding models, embedding size, prompt version, scoring version and full config snapshot (`analysis_config`, `config_hash`). See [`app/ai/config.py`](backend/app/ai/config.py).
-- **Embeddings are configurable.** Provider, model and dimension are settings; see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+- **Embeddings are configurable.** Provider (OpenAI, Gemini, Hugging Face, or offline), model and dimension are settings; see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
+- **Retrieval (RAG):** processed documents are chunked along their sections, embedded in the background and stored in pgvector. Search fuses vector, full-text and exact skill-term matches, and always filters by the owner in SQL. Every result cites its document, section, page and character offsets. See [docs/RAG.md](docs/RAG.md).
 
 - **Documents:** PDF/DOCX resumes (with versions) and job descriptions (pasted or uploaded) are validated from their content, stored under generated keys (local disk or S3), and processed in the background. A worker extracts text page by page, finds sections and runs LangChain structured extraction. Every extracted item must quote the document (with page references), or it is dropped. See [docs/DOCUMENT_PROCESSING.md](docs/DOCUMENT_PROCESSING.md).
 - **Authentication:** Argon2id passwords. Sessions use HttpOnly cookies: a 15-minute JWT plus a rotating refresh token with reuse detection, and a CSRF double-submit token. Also included: email verification, password reset, rate limiting and lockout, and an audit log. See [docs/AUTH.md](docs/AUTH.md).
@@ -68,7 +69,7 @@ Settings are read from environment variables, or from `.env` in `backend/` or th
 
 ### Using a real LLM
 
-Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `GOOGLE_API_KEY`) in `.env`, and the same for `EMBEDDING_*`. Keys are only ever read by the backend; never put them in frontend env files. With `LLM_PROVIDER=fake`, document extraction uses a deterministic rule-based extractor, so the whole pipeline runs offline.
+Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `GOOGLE_API_KEY`) in `.env`, and the same for `EMBEDDING_*` (embeddings can also use `huggingface` with `HUGGINGFACE_API_KEY`). Retune `RETRIEVAL_MIN_SIMILARITY` for the model ([docs/RAG.md §4](docs/RAG.md#4-retrieval)). Keys are only ever read by the backend; never put them in frontend env files. With `LLM_PROVIDER=fake`, document extraction uses a deterministic rule-based extractor, so the whole pipeline runs offline.
 
 ### Documents in development
 
@@ -104,7 +105,8 @@ Files go to `STORAGE_LOCAL_ROOT` (`./var/storage` on the host, which is git-igno
   - `send_email`: queued only after the request's transaction commits; makes up to 4 attempts with backoff.
   - `purge_expired_tokens`: hourly cron that removes expired refresh, reset and verification tokens.
   - `process_document`: extracts and analyzes one uploaded resume version or job description. It is dispatched after the upload commits, with an idempotent job id, and retried with backoff on transient failures.
-  - `recover_stalled_documents`: cron (every 5 min) that re-dispatches lost jobs and documents whose worker died (expired lease).
+  - `index_document`: chunks and embeds a processed document for retrieval. It is queued when processing completes, and by re-index requests.
+  - `recover_stalled_documents`: cron (every 5 min) that re-dispatches lost processing and indexing jobs, and documents whose worker died (expired lease).
   - `purge_deleted_files`: cron (every 10 min) that finishes file deletions that could not complete right away, and removes orphaned uploads.
 
 ## Health checks
@@ -137,6 +139,7 @@ uv run python -m app.cli check-config          # validate env, print safe summar
 uv run python -m app.cli vector-status         # chunks per embedding model/dim, indexes present
 uv run python -m app.cli ensure-vector-index --dim 768
 uv run python -m app.cli drop-vector-index --dim 1536
+uv run python -m app.cli reembed [--dry-run]   # queue re-indexing after a model/dim change
 ```
 
 ## Repository layout
@@ -144,21 +147,21 @@ uv run python -m app.cli drop-vector-index --dim 1536
 ```
 backend/
   app/
-    api/          deps.py (dependency injection), cookies.py, presenters.py, v1/ routers (health, auth, users, resumes, jobs)
+    api/          deps.py (dependency injection), cookies.py, presenters.py, v1/ routers (health, auth, users, resumes, jobs, search)
     core/         config, logging, errors, middleware, redis, security (Argon2/JWT/CSRF), rate_limit
     db/           declarative base, engine/session, pgvector helpers
     models/       SQLAlchemy models (20 tables)
     documents/    upload validation, PDF/DOCX extraction, OCR interface, normalization, sections, evidence
     storage/      file storage: local disk and S3-compatible, generated keys
     schemas/      Pydantic request/response models
-    services/     business logic (auth, users, email, audit, health, resumes, jobs, processing, files)
-    repositories/ data access (users, tokens, resumes, jobs, processing state, file deletions)
-    ai/           analysis config, extraction schemas/prompts/chains, evidence verification
+    services/     business logic (auth, users, email, audit, health, resumes, jobs, processing, files, indexing, search)
+    repositories/ data access (users, tokens, resumes, jobs, processing state, file deletions, chunks, indexing state)
+    ai/           analysis config, extraction schemas/prompts/chains, evidence verification, embeddings, rag/ (chunking, retrieval, eval)
     tasks/        ARQ worker, queue, jobs
     cli.py        operational commands
   migrations/     Alembic
   tests/          unit/ and integration/
-docs/             ARCHITECTURE.md, AUTH.md, DOCUMENT_PROCESSING.md, EMBEDDINGS.md
+docs/             ARCHITECTURE.md, AUTH.md, DOCUMENT_PROCESSING.md, EMBEDDINGS.md, RAG.md
 docker-compose.yml, .env.example
 ```
 

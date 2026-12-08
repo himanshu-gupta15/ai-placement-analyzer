@@ -190,7 +190,12 @@ async def test_crashed_worker_lease_expires_and_recovery_finishes_the_job(
         ctx = document_context(settings, sessionmaker, redis)
         recovery = ctx["document_recovery"]
         # While the lease is valid nobody else may take over.
-        assert await recovery.run() == {"redispatched": 0, "failed": 0}
+        assert await recovery.run() == {
+            "redispatched": 0,
+            "failed": 0,
+            "index_redispatched": 0,
+            "index_failed": 0,
+        }
         assert (
             await _processor(settings, sessionmaker).process(RESUME, version_id, job_id="other")
             == "skipped"
@@ -201,7 +206,12 @@ async def test_crashed_worker_lease_expires_and_recovery_finishes_the_job(
             .values(lease_expires_at=utcnow() - timedelta(seconds=1))
         )
         await session.commit()
-        assert await recovery.run() == {"redispatched": 1, "failed": 0}
+        assert await recovery.run() == {
+            "redispatched": 1,
+            "failed": 0,
+            "index_redispatched": 0,
+            "index_failed": 0,
+        }
     finally:
         await redis.aclose()
     version = await _version(session, version_id)
@@ -257,7 +267,7 @@ async def test_recovery_redispatches_lost_uploads_and_fails_exhausted_ones(
         counts = await document_context(settings, sessionmaker, redis)["document_recovery"].run()
     finally:
         await redis.aclose()
-    assert counts == {"redispatched": 1, "failed": 1}
+    assert counts == {"redispatched": 1, "failed": 1, "index_redispatched": 0, "index_failed": 0}
     await run_document_jobs(settings, sessionmaker)
     assert (await _version(session, lost)).status is ProcessingStatus.COMPLETED
     failed = await _version(session, exhausted)

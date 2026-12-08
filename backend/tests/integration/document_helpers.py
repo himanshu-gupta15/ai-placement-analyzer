@@ -14,7 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.core.redis import create_arq_redis
 from app.models import FileDeletion, User
-from app.tasks.documents import process_document, purge_deleted_files, recover_stalled_documents
+from app.tasks.documents import (
+    index_document,
+    process_document,
+    purge_deleted_files,
+    recover_stalled_documents,
+)
 from tests.document_fixtures import DOCX_MIME, PDF_MIME, fixture_bytes
 from tests.integration.auth_helpers import Session, register_and_login, use
 
@@ -70,7 +75,12 @@ async def run_document_jobs(
     redis = create_arq_redis(settings)
     ctx = document_context(settings, sessionmaker, redis)
     worker = Worker(
-        functions=[process_document, recover_stalled_documents, purge_deleted_files],
+        functions=[
+            process_document,
+            index_document,
+            recover_stalled_documents,
+            purge_deleted_files,
+        ],
         redis_pool=redis,
         queue_name=settings.queue_name,
         burst=True,

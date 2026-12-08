@@ -61,6 +61,13 @@ DOCUMENT_RETRY_PER_USER = RateLimitPolicy("doc_retry_user", limit=30, window_s=6
 DOWNLOADS_PER_USER = RateLimitPolicy("downloads_user", limit=300, window_s=60 * 60)
 
 
+REINDEX_PER_USER = RateLimitPolicy("reindex_user", limit=30, window_s=60 * 60)
+
+
+def search_policy(requests_per_hour: int) -> RateLimitPolicy:
+    return RateLimitPolicy("search_user", limit=requests_per_hour, window_s=60 * 60)
+
+
 def login_failures_policy(max_failures: int, window_minutes: int) -> RateLimitPolicy:
     return RateLimitPolicy("login_fail_email", limit=max_failures, window_s=window_minutes * 60)
 
