@@ -19,6 +19,8 @@ from app.core.config import Settings, load_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+TEST_JWT_SECRET = "test-only-jwt-secret-0123456789abcdefghijklmnop"
+
 # AI providers are always faked in tests: no API keys needed.
 TEST_ENV: dict[str, str] = {
     "ENV": "test",
@@ -29,6 +31,15 @@ TEST_ENV: dict[str, str] = {
     "EMBEDDING_MODEL": "fake-embedding",
     "EMBEDDING_DIM": "8",
     "QUEUE_NAME": "apa-test:queue",
+    "JWT_SECRET_KEY": TEST_JWT_SECRET,
+    # Cheap Argon2id parameters keep the suite fast; production uses RFC 9106 defaults.
+    "ARGON2_TIME_COST": "1",
+    "ARGON2_MEMORY_COST_KIB": "1024",
+    "ARGON2_PARALLELISM": "1",
+    "COOKIE_SECURE": "true",
+    "RATE_LIMIT_ENABLED": "true",
+    "FRONTEND_URL": "http://localhost:3000",
+    "SMTP_HOST": "localhost",
 }
 
 
@@ -45,9 +56,26 @@ def make_settings(**overrides: Any) -> Settings:
         "embedding_model": "fake-embedding",
         "embedding_dim": 8,
         "log_level": "WARNING",
+        "jwt_secret_key": TEST_JWT_SECRET,
+        "argon2_time_cost": 1,
+        "argon2_memory_cost_kib": 1024,
+        "argon2_parallelism": 1,
     }
     base.update(overrides)
     return load_settings(**base)
+
+
+# A configuration that passes the production-only checks.
+PRODUCTION_OVERRIDES: dict[str, Any] = {
+    "env": "production",
+    "llm_provider": "openai",
+    "embedding_provider": "openai",
+    "embedding_model": "text-embedding-3-small",
+    "openai_api_key": "sk-test",
+    "cors_origins": "https://app.example.com",
+    "frontend_url": "https://app.example.com",
+    "smtp_starttls": True,
+}
 
 
 @pytest.fixture
@@ -62,11 +90,20 @@ def _dotenv() -> dict[str, str]:
     return {k: v for k, v in values.items() if v is not None}
 
 
+def _setting(name: str) -> str | None:
+    return os.environ.get(name) or _dotenv().get(name)
+
+
 def integration_urls() -> tuple[str | None, str | None]:
-    file_values = _dotenv()
-    db = os.environ.get("TEST_DATABASE_URL") or file_values.get("TEST_DATABASE_URL")
-    redis = os.environ.get("TEST_REDIS_URL") or file_values.get("TEST_REDIS_URL")
-    return db, redis
+    return _setting("TEST_DATABASE_URL"), _setting("TEST_REDIS_URL")
+
+
+def mailpit_settings() -> tuple[str, str]:
+    """(Mailpit HTTP API base URL, SMTP port on the host)."""
+    return (
+        _setting("TEST_MAILPIT_URL") or "http://localhost:8026",
+        _setting("MAILPIT_SMTP_PORT") or "1026",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

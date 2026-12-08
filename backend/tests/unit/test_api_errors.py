@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from app.core.errors import ConflictError, ErrorCode
 from app.main import create_app
-from tests.conftest import make_settings
+from tests.conftest import PRODUCTION_OVERRIDES, make_settings
 
 
 class _Credentials(BaseModel):
@@ -150,14 +150,7 @@ async def test_cors_allows_only_configured_origin(client: httpx.AsyncClient) -> 
 
 
 async def test_openapi_docs_disabled_in_production() -> None:
-    app = _app(
-        env="production",
-        llm_provider="openai",
-        embedding_provider="openai",
-        embedding_model="text-embedding-3-small",
-        openai_api_key="sk-test",
-        cors_origins="https://app.example.com",
-    )
+    app = _app(**PRODUCTION_OVERRIDES)
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         assert (await http.get("/api/docs")).status_code == 404

@@ -24,10 +24,13 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    failed_login_count: Mapped[int] = mapped_column(
+    # Embedded in access tokens; incrementing it invalidates every outstanding
+    # access token at once (password change/reset, "log out everywhere").
+    # Login lockout is tracked in Redis per email instead of here, so that
+    # unknown emails lock out identically and lockouts cannot reveal accounts.
+    auth_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default=text("0")
     )
-    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     theme_preference: Mapped[ThemePreference] = mapped_column(
         str_enum(ThemePreference, "theme_preference"),
@@ -50,7 +53,10 @@ class RefreshToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    # One family per login session; it is the `sid` claim of access tokens.
     family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)
+    # When the login session began; caps the session's total lifetime.
+    session_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -68,6 +74,22 @@ class PasswordResetToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EmailVerificationToken(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Single-use token proving control of `email` (the address at issue time)."""
+
+    __tablename__ = "email_verification_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    email: Mapped[str] = mapped_column(CITEXT, nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True

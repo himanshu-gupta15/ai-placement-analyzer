@@ -119,12 +119,15 @@ Ownership is also a `user_id` FK on every user-owned table, even where a parent 
 
 ### Identity
 
-**users**: `id`, `email` (citext, unique, case-insensitive), `password_hash`, `full_name`, `is_active`, `is_verified`, `email_verified_at`, `failed_login_count`, `locked_until`, `last_login_at`, `theme_preference`.
+**users**: `id`, `email` (citext, unique, case-insensitive), `password_hash`, `full_name`, `is_active`, `is_verified`, `email_verified_at`, `auth_version` (int; bumped on password reset or change and on logout-all, which invalidates every access token at once), `last_login_at`, `theme_preference`. Login failure counting and lockout live in Redis, not in this table, so unknown emails can be throttled too (anti-enumeration).
 
-**refresh_tokens**: `id`, `user_id` FK→users ON DELETE CASCADE, `token_hash` (unique; SHA-256 of the opaque token), `family_id` (indexed), `expires_at`, `revoked_at`, `replaced_by_id` FK→refresh_tokens, `user_agent`, `ip_address`.
-Rotation: each refresh issues a new token in the same family and revokes the old one. **If a revoked token is presented again, the whole family is revoked** (theft detection).
+**refresh_tokens**: `id`, `user_id` FK→users ON DELETE CASCADE, `token_hash` (unique; SHA-256 of the opaque token), `family_id` (indexed), `session_started_at` (absolute session cap), `expires_at`, `revoked_at`, `replaced_by_id` FK→refresh_tokens, `user_agent`, `ip_address`.
+A family is one login session; its `family_id` is the `sid` claim in access tokens. Rotation: each refresh issues a new token in the same family and revokes the old one. **If a rotated token is presented again after a 10 s grace window, the whole family is revoked** (theft detection). Details: [AUTH.md](AUTH.md).
 
 **password_reset_tokens** (added; not in the original list): `id`, `user_id` FK CASCADE, `token_hash` unique, `expires_at` (30 min), `used_at`.
+
+**email_verification_tokens** (added in Phase 3): `id`, `user_id` FK CASCADE, `email` (citext; the address being verified, so a token cannot verify a changed address), `token_hash` unique, `expires_at` (24 h), `used_at`.
+Both one-time token types are consumed atomically (`UPDATE … SET used_at = now() WHERE token_hash = … AND used_at IS NULL AND expires_at > now() RETURNING …`), and issuing a new one invalidates the user's earlier ones.
 
 ### Resumes
 
@@ -201,15 +204,16 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | /auth/register | 201; generic error if the email already exists, to limit user enumeration; rate limited |
-| POST | /auth/login | Sets `access_token` (15 min) and `refresh_token` (14 days; path `/api/v1/auth`) cookies; rate limited plus account lockout |
-| POST | /auth/logout | Revokes the refresh family and clears cookies |
-| POST | /auth/refresh | Rotation and reuse detection |
+| POST | /auth/register | 202 with the same message whether or not the email exists; sends a verification email (or an "account exists" notice); does not log in; rate limited |
+| POST | /auth/login | Sets `access_token` (15 min, path `/api`), `refresh_token` (path `/api/v1/auth`, SameSite=Strict) and `csrf_token` cookies; per-IP limit plus per-email lockout |
+| POST | /auth/refresh | Rotation and reuse detection; new cookies |
+| POST | /auth/logout · /auth/logout-all | Revokes this session or every session, and clears cookies |
+| POST | /auth/verify-email · /auth/resend-verification | Single-use 24 h token |
 | POST | /auth/forgot-password | Always 202 |
-| POST | /auth/reset-password | Single-use token; revokes all refresh tokens |
+| POST | /auth/reset-password | Single-use 30 min token; revokes all sessions |
 | GET/PATCH | /users/me | Profile and theme |
-| POST | /users/me/change-password | |
-| DELETE | /users/me | Deletes the account and all documents, embeddings, and files |
+| POST | /users/me/change-password | Requires the current password; revokes other sessions and reissues this one |
+| DELETE | /users/me | Requires the password; deletes the account and all documents and embeddings (stored files from Phase 4) |
 | POST | /resumes/upload | multipart; `resume_id` optional (adds a new version of that resume); 201 with extraction result; 409 on duplicate; 422 with a specific code on bad files |
 | GET | /resumes | Paginated |
 | GET | /resumes/{id} | With versions |
@@ -235,6 +239,8 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | POST | /interviews/sessions/{id}/answer | Evaluates the answer and returns feedback plus the next question, or the final summary |
 | GET | /interviews/sessions/{id} | |
 | GET | /health/live · /health/ready | `ready` checks the DB, Redis, and the pgvector extension |
+
+Full auth contract (cookies, CSRF header, error codes, frontend refresh flow): [AUTH.md](AUTH.md).
 
 Path IDs are typed `UUID`, so FastAPI returns 422 for malformed IDs before any DB access. A resource owned by another user returns **404, not 403**, so its existence does not leak.
 
@@ -337,11 +343,22 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 
 ## 11. Security
 
-- **Passwords:** Argon2id. The password policy is checked with Zod on the client and Pydantic on the server.
-- **Tokens:** access JWT (HS256, `iss`/`aud`/`exp`/`jti`, 15 min) and an opaque refresh token (only its hash is stored, rotated, with family revocation). Both are `HttpOnly; Secure; SameSite=Lax` cookies.
-- **CSRF:** SameSite=Lax plus a double-submit token (a non-HttpOnly `csrf_token` cookie echoed in an `X-CSRF-Token` header) on every state-changing request.
-- **Authorization:** a `get_current_user` dependency on every protected router; repositories require `user_id`; cross-user access returns 404. A dedicated test suite tries cross-user access on every endpoint.
-- **Rate limits:** login at 5/min per IP+email and 20/min per IP; lockout after 10 failures for 15 minutes; register, forgot-password, uploads, and analysis creation are also limited.
+- **Passwords:** Argon2id with NFKC normalization, hashed in a worker thread, and upgraded transparently when parameters change. The policy follows NIST 800-63B: 10 to 128 characters, a common-password blocklist, no sequences, and no personal data. It is checked with Zod on the client and on the server.
+- **Tokens:**
+  - The access JWT uses HS256 with a pinned algorithm and carries `iss`, `aud`, `exp`, `jti`, `sid` and `ver`. It lasts 15 minutes, and each request still checks that the session is active, so revocation is immediate.
+  - The refresh token is opaque and stored only as a hash. It is rotated, has family revocation, and the session has an absolute 30-day cap.
+  - All are cookies (`__Secure-` prefix, `HttpOnly`); the access cookie is `SameSite=Lax` and the refresh cookie is `SameSite=Strict` with a narrow path.
+- **CSRF:** SameSite plus a double-submit token (a non-HttpOnly `csrf_token` cookie, HMAC-bound to the session ID) echoed in an `X-CSRF-Token` header on every state-changing authenticated request. Auth endpoints accept JSON only.
+- **Authorization:** a `get_auth_context` dependency on every protected route (`require_verified` for features that need a verified email); repositories require `user_id`; cross-user access returns 404.
+- **Rate limits** (Redis fixed window, fails open):
+  - login: 30 per 15 min per IP, with lockout after 10 failures per email in 15 min (unknown emails too)
+  - register: 10/h per IP
+  - forgot-password: 10 per 15 min per IP and 3/h per email
+  - token submission: 20 per 15 min per IP
+  - resend verification: 3/h per user
+  - password change and account deletion: 5 per 15 min per user
+  - uploads and analysis creation are added in later phases
+- **Enumeration resistance:** register, forgot-password, login errors and lockout look the same whether or not an account exists, and unknown-email logins verify against a dummy hash.
 - **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `frame-ancestors`) are set in Next.js middleware and FastAPI.
 - **XSS:** React escaping; LLM and document text is never rendered as HTML (plain text only, no `dangerouslySetInnerHTML`).
 - **SQL injection:** SQLAlchemy parameterized queries only.
@@ -368,9 +385,9 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 
 | Phase | Deliverable | Verified by |
 |---|---|---|
-| 1 | This document | Review |
-| 2 | FastAPI skeleton, settings, logging, error envelope, DB and session, all models, first Alembic migration, health checks, docker-compose (pgvector, Redis, Mailpit) | Migration up/down, health test |
-| 3 | Auth (register, login, refresh rotation, logout, forgot/reset, profile), rate limiting, CSRF, audit log | Auth and authorization tests |
+| 1 ✅ | This document | Review |
+| 2 ✅ | FastAPI skeleton, settings, logging, error envelope, DB and session, all models, first Alembic migration, health checks, docker-compose (pgvector, Redis, Mailpit) | Migration up/down, health test |
+| 3 ✅ | Auth (register, login, refresh rotation, logout, email verification, forgot/reset, profile, account deletion), rate limiting, CSRF, audit log | Auth and authorization tests |
 | 4 | Upload validation, PDF/DOCX extraction, normalization, sectionizer, resume and JD services and endpoints | Fixture-driven extraction tests |
 | 5 | Provider factories, structured extraction chains, chunking, pgvector store and retriever | Retrieval and isolation tests |
 | 6 | Taxonomy, scoring engine, analysis graph, ARQ worker, analyses endpoints, checkpoint retry | Graph and pipeline integration tests |

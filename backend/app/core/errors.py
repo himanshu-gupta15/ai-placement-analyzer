@@ -44,6 +44,20 @@ class ErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     # Idempotency
     IDEMPOTENCY_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
+    # Authentication
+    NOT_AUTHENTICATED = "NOT_AUTHENTICATED"
+    INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
+    ACCESS_TOKEN_EXPIRED = "ACCESS_TOKEN_EXPIRED"  # client should call /auth/refresh
+    INVALID_TOKEN = "INVALID_TOKEN"
+    SESSION_EXPIRED = "SESSION_EXPIRED"  # client must log in again
+    SESSION_REVOKED = "SESSION_REVOKED"
+    REFRESH_TOKEN_REUSED = "REFRESH_TOKEN_REUSED"
+    TOKEN_ROTATED = "TOKEN_ROTATED"  # concurrent refresh; retry the original request
+    CSRF_FAILED = "CSRF_FAILED"
+    WEAK_PASSWORD = "WEAK_PASSWORD"
+    INVALID_CURRENT_PASSWORD = "INVALID_CURRENT_PASSWORD"
+    INVALID_OR_EXPIRED_TOKEN = "INVALID_OR_EXPIRED_TOKEN"
+    EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
 
 
 class AppError(Exception):
@@ -60,11 +74,13 @@ class AppError(Exception):
         code: ErrorCode | None = None,
         status_code: int | None = None,
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.message = message or self.message
         self.code = code or self.code
         self.status_code = status_code or self.status_code
         self.details = details or {}
+        self.headers = headers or {}
         super().__init__(self.message)
 
 
@@ -95,6 +111,38 @@ class ServiceUnavailableError(AppError):
 class DatabaseUnavailableError(ServiceUnavailableError):
     code = ErrorCode.DATABASE_UNAVAILABLE
     message = "The database is temporarily unavailable. Please try again shortly."
+
+
+class AuthenticationError(AppError):
+    status_code = status.HTTP_401_UNAUTHORIZED
+    code = ErrorCode.NOT_AUTHENTICATED
+    message = "Please log in to continue."
+
+
+class SessionTerminatedError(AuthenticationError):
+    """The login session can no longer be used; the client's auth cookies are cleared."""
+
+    code = ErrorCode.SESSION_EXPIRED
+    message = "Your session has ended. Please log in again."
+
+
+class ForbiddenError(AppError):
+    status_code = status.HTTP_403_FORBIDDEN
+    code = ErrorCode.FORBIDDEN
+    message = "You do not have permission to perform this action."
+
+
+class RateLimitedError(AppError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = ErrorCode.RATE_LIMITED
+    message = "Too many attempts. Please wait a moment and try again."
+
+    def __init__(self, retry_after_s: int, message: str | None = None) -> None:
+        super().__init__(
+            message,
+            details={"retry_after_seconds": retry_after_s},
+            headers={"Retry-After": str(retry_after_s)},
+        )
 
 
 class QueueUnavailableError(ServiceUnavailableError):
@@ -156,7 +204,9 @@ async def _app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
     log = logger.warning if exc.status_code < 500 else logger.error
     log("app_error", code=str(exc.code), status=exc.status_code)
-    headers = {"Retry-After": "5"} if exc.status_code == 503 else None
+    headers = dict(exc.headers)
+    if exc.status_code == 503:
+        headers.setdefault("Retry-After", "5")
     return error_response(
         request,
         status_code=exc.status_code,

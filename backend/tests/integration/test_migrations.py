@@ -22,7 +22,7 @@ async def test_head_migration_creates_every_model_table(engine: AsyncEngine) -> 
     tables = await _table_names(engine)
     assert set(Base.metadata.tables) <= tables
     assert "alembic_version" in tables
-    assert len(Base.metadata.tables) == 17
+    assert len(Base.metadata.tables) == 18
 
 
 async def test_extensions_and_vector_index_for_configured_dim(

@@ -9,7 +9,7 @@ from sqlalchemy import delete, or_
 
 from app.core.logging import get_logger
 from app.db.session import session_scope
-from app.models import PasswordResetToken, RefreshToken
+from app.models import EmailVerificationToken, PasswordResetToken, RefreshToken
 
 logger = get_logger(__name__)
 
@@ -30,9 +30,18 @@ async def purge_expired_tokens(ctx: dict[str, Any]) -> dict[str, int]:
                 )
             )
         )
+        verify = await session.execute(
+            delete(EmailVerificationToken).where(
+                or_(
+                    EmailVerificationToken.expires_at < now,
+                    EmailVerificationToken.used_at < now - USED_RESET_TOKEN_RETENTION,
+                )
+            )
+        )
     result = {
         "refresh_tokens": refresh.rowcount or 0,  # type: ignore[attr-defined]
         "password_reset_tokens": reset.rowcount or 0,  # type: ignore[attr-defined]
+        "email_verification_tokens": verify.rowcount or 0,  # type: ignore[attr-defined]
     }
     logger.info("purged_expired_tokens", **result)
     return result

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.core.config import ConfigurationError, Environment
-from tests.conftest import make_settings
+from tests.conftest import PRODUCTION_OVERRIDES, make_settings
 
 
 def test_valid_settings_load(unit_settings) -> None:
@@ -106,25 +106,11 @@ def test_production_rejects_fake_providers() -> None:
 
 def test_production_rejects_wildcard_cors() -> None:
     with pytest.raises(ConfigurationError, match="CORS"):
-        make_settings(
-            env="production",
-            llm_provider="openai",
-            embedding_provider="openai",
-            embedding_model="text-embedding-3-small",
-            openai_api_key="sk-test",
-            cors_origins="*",
-        )
+        make_settings(**{**PRODUCTION_OVERRIDES, "cors_origins": "*"})
 
 
 def test_production_disables_docs() -> None:
-    settings = make_settings(
-        env="production",
-        llm_provider="openai",
-        embedding_provider="openai",
-        embedding_model="text-embedding-3-small",
-        openai_api_key="sk-test",
-        cors_origins="https://app.example.com",
-    )
+    settings = make_settings(**PRODUCTION_OVERRIDES)
     assert settings.docs_enabled is False
 
 
@@ -153,3 +139,11 @@ def test_all_cross_field_problems_are_reported_together() -> None:
     assert any("EMBEDDING_DIM" in line for line in lines)
     assert any("CHUNK_OVERLAP" in line for line in lines)
     assert not any("Value error" in line for line in lines)
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_smtp_credentials_mean_no_auth(blank: str) -> None:
+    """`SMTP_USERNAME=` in .env must not make the SMTP client attempt AUTH."""
+    settings = make_settings(smtp_username=blank, smtp_password=blank)
+    assert settings.smtp_username is None
+    assert settings.smtp_password is None

@@ -11,7 +11,7 @@ never `commit()`; the scope commits on success and rolls back on any exception.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -72,10 +72,37 @@ def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]
     return async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
 
 
+AfterCommitCallback = Callable[[], Awaitable[None]]
+_AFTER_COMMIT_KEY = "after_commit_callbacks"
+
+
+def run_after_commit(session: AsyncSession, callback: AfterCommitCallback) -> None:
+    """Run `callback` only once the current unit of work has committed.
+
+    Used for side effects that must not happen for rolled-back work, such as
+    queuing an email that contains a token which would otherwise not exist.
+    """
+    session.info.setdefault(_AFTER_COMMIT_KEY, []).append(callback)
+
+
 @asynccontextmanager
 async def session_scope(
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> AsyncIterator[AsyncSession]:
-    """Yield a session inside one transaction: commit on success, roll back on error."""
-    async with sessionmaker() as session, session.begin():
-        yield session
+    """Yield a session inside one transaction: commit on success, roll back on error.
+
+    After a successful commit, callbacks registered with `run_after_commit` run
+    in order. Their failures are logged, never raised: the data is committed.
+    """
+    async with sessionmaker() as session:
+        try:
+            async with session.begin():
+                yield session
+        except BaseException:
+            session.info.pop(_AFTER_COMMIT_KEY, None)
+            raise
+        for callback in session.info.pop(_AFTER_COMMIT_KEY, []):
+            try:
+                await callback()
+            except Exception as exc:
+                logger.error("after_commit_callback_failed", error_type=type(exc).__name__)

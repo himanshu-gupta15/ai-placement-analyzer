@@ -16,13 +16,19 @@ from fastapi import FastAPI
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, get_settings, load_settings
 from app.db.base import Base
 from app.db.session import create_engine, create_sessionmaker
 from app.main import BACKEND_DIR, create_app
-from tests.conftest import TEST_ENV, integration_urls
+from tests.conftest import TEST_ENV, integration_urls, mailpit_settings
 
 
 def in_thread(fn: Any, *args: Any) -> Any:
@@ -97,7 +103,12 @@ def integration_env() -> Iterator[dict[str, str]]:
     if not in_thread(asyncio.run, _redis_ok(redis_url)):
         _unavailable("redis")
 
-    env = {**TEST_ENV, "DATABASE_URL": db_url, "REDIS_URL": redis_url}
+    env = {
+        **TEST_ENV,
+        "DATABASE_URL": db_url,
+        "REDIS_URL": redis_url,
+        "SMTP_PORT": mailpit_settings()[1],
+    }
     previous = {key: os.environ.get(key) for key in env}
     os.environ.update(env)
     get_settings.cache_clear()
@@ -144,12 +155,17 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
     if "settings" not in request.fixturenames:
         yield
         return
+    # Only the synchronous `settings` fixture is requested here: requesting an
+    # async fixture from inside this one would nest event loops.
     settings: Settings = request.getfixturevalue("settings")
-    engine: AsyncEngine = request.getfixturevalue("engine")
     yield
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
-    async with engine.begin() as conn:
-        await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
+    cleanup_engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    try:
+        async with cleanup_engine.begin() as conn:
+            await conn.execute(text(f"TRUNCATE {tables} CASCADE"))
+    finally:
+        await cleanup_engine.dispose()
     redis = Redis.from_url(settings.redis_url)
     try:
         await redis.flushdb()
@@ -166,9 +182,16 @@ async def app(settings: Settings) -> AsyncIterator[FastAPI]:
 
 @pytest.fixture
 async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
-    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+    async with make_client(app) as http:
         yield http
+
+
+def make_client(app: FastAPI) -> httpx.AsyncClient:
+    """HTTPS base URL: Secure cookies are only sent back over HTTPS."""
+    transport = httpx.ASGITransport(
+        app=app, raise_app_exceptions=False, client=("203.0.113.7", 5000)
+    )
+    return httpx.AsyncClient(transport=transport, base_url="https://test")
 
 
 @pytest.fixture

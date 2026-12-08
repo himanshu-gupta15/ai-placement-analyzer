@@ -106,6 +106,46 @@ class Settings(BaseSettings):
     retrieval_top_k: int = Field(default=5, ge=1, le=50)
     retrieval_min_similarity: float = Field(default=0.3, ge=0.0, le=1.0)
 
+    # --- Authentication ---
+    # HMAC key for access JWTs and CSRF tokens. Generate with:
+    #   python -c "import secrets; print(secrets.token_urlsafe(48))"
+    jwt_secret_key: SecretStr
+    jwt_issuer: str = "ai-placement-analyzer"
+    jwt_audience: str = "ai-placement-analyzer-web"
+    access_token_ttl_minutes: int = Field(default=15, ge=1, le=60)
+    refresh_token_ttl_days: int = Field(default=14, ge=1, le=90)
+    # Hard cap on a login session, however often it is refreshed.
+    session_max_age_days: int = Field(default=30, ge=1, le=365)
+    # A just-rotated refresh token presented again within this window is treated
+    # as a concurrent refresh (e.g. two tabs), not as theft.
+    refresh_reuse_grace_seconds: int = Field(default=10, ge=0, le=60)
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=240)
+    email_verification_ttl_hours: int = Field(default=24, ge=1, le=168)
+    # Argon2id parameters (defaults follow RFC 9106's low-memory recommendation).
+    argon2_time_cost: int = Field(default=3, ge=1)
+    argon2_memory_cost_kib: int = Field(default=65_536, ge=8)
+    argon2_parallelism: int = Field(default=4, ge=1)
+
+    # --- Cookies ---
+    cookie_secure: bool = True
+    cookie_domain: str | None = None
+
+    # --- Rate limiting ---
+    rate_limit_enabled: bool = True
+    login_max_failures_per_email: int = Field(default=10, ge=1)
+    login_failure_window_minutes: int = Field(default=15, ge=1)
+
+    # --- Email ---
+    frontend_url: str = "http://localhost:3000"
+    mail_from: str = "AI Placement Analyzer <no-reply@localhost>"
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1026, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_use_tls: bool = False  # implicit TLS (usually port 465)
+    smtp_starttls: bool = False  # STARTTLS upgrade (usually port 587)
+    smtp_timeout_s: float = Field(default=10.0, gt=0)
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
@@ -130,6 +170,22 @@ class Settings(BaseSettings):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
+    @field_validator("smtp_username", "smtp_password", mode="before")
+    @classmethod
+    def _blank_smtp_credentials_mean_none(cls, value: object) -> object:
+        # `SMTP_USERNAME=` in an env file means "no auth"; an empty string would
+        # make the SMTP client attempt AUTH, which servers like Mailpit refuse.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("frontend_url")
+    @classmethod
+    def _frontend_url(cls, value: str) -> str:
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
+        return value.rstrip("/")
+
     @field_validator("log_level")
     @classmethod
     def _log_level(cls, value: str) -> str:
@@ -144,6 +200,7 @@ class Settings(BaseSettings):
             *self._chunking_problems(),
             *self._provider_key_problems(),
             *self._embedding_dim_problems(),
+            *self._auth_problems(),
             *self._production_problems(),
         ]
         if problems:
@@ -187,6 +244,14 @@ class Settings(BaseSettings):
             ]
         return []
 
+    def _auth_problems(self) -> list[str]:
+        problems = []
+        if len(self.jwt_secret_key.get_secret_value()) < 32:
+            problems.append("JWT_SECRET_KEY must be at least 32 characters")
+        if self.smtp_use_tls and self.smtp_starttls:
+            problems.append("SMTP_USE_TLS and SMTP_STARTTLS are mutually exclusive")
+        return problems
+
     def _production_problems(self) -> list[str]:
         if self.env is not Environment.PRODUCTION:
             return []
@@ -200,6 +265,16 @@ class Settings(BaseSettings):
             problems.append("CORS_ORIGINS must not contain '*' when ENV=production")
         if self.db_echo:
             problems.append("DB_ECHO must be false when ENV=production")
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true when ENV=production")
+        if "change-me" in self.jwt_secret_key.get_secret_value().lower():
+            problems.append("JWT_SECRET_KEY still has the example value")
+        if not self.rate_limit_enabled:
+            problems.append("RATE_LIMIT_ENABLED must be true when ENV=production")
+        if not self.frontend_url.startswith("https://"):
+            problems.append("FRONTEND_URL must use https:// when ENV=production")
+        if not (self.smtp_use_tls or self.smtp_starttls):
+            problems.append("SMTP_USE_TLS or SMTP_STARTTLS must be enabled when ENV=production")
         return problems
 
     @property

@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 2 of 10 (backend foundation) is complete. Authentication, document processing, the AI pipeline and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap).
+**Status:** Phase 3 of 10 (authentication) is complete. Document processing, the AI pipeline and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap).
 
 ## Architecture at a glance
 
@@ -17,6 +17,8 @@ Next.js (later phase) ──/api/*──► FastAPI ──► PostgreSQL 16 + pg
 - **Reproducibility.** Every analysis stores its LLM and embedding models, embedding size, prompt version, scoring version and full config snapshot (`analysis_config`, `config_hash`). See [`app/ai/config.py`](backend/app/ai/config.py).
 - **Embeddings are configurable.** Provider, model and dimension are settings; see [docs/EMBEDDINGS.md](docs/EMBEDDINGS.md).
 
+- **Authentication:** Argon2id passwords. Sessions use HttpOnly cookies: a 15-minute JWT plus a rotating refresh token with reuse detection, and a CSRF double-submit token. Also included: email verification, password reset, rate limiting and lockout, and an audit log. See [docs/AUTH.md](docs/AUTH.md).
+
 Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Prerequisites
@@ -28,6 +30,7 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```bash
 cp .env.example .env            # fake AI providers by default: no API keys needed
+# replace the JWT_SECRET_KEY placeholder (production refuses it), e.g. with: python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 docker compose up -d --build    # db, redis, mailpit, migrate (one-shot), backend, worker
 curl localhost:8000/api/v1/health/ready
 ```
@@ -54,6 +57,13 @@ uv run arq app.tasks.worker.WorkerSettings   # in another terminal
 
 Settings are read from environment variables, or from `.env` in `backend/` or the repo root. They are validated at startup: a missing or invalid variable stops the process with a list of every problem, and values are never printed. `uv run python -m app.cli check-config` shows the resolved configuration safely.
 
+### Authentication in development
+
+- `.env.example` sets `COOKIE_SECURE=true`. Browsers accept `Secure` cookies on `http://localhost`, so this works locally. Use `COOKIE_SECURE=false` only when you reach the API through a plain-HTTP hostname other than `localhost`; production refuses it.
+- All emails (verification, password reset, notices) are sent by the worker to **Mailpit**, so open http://localhost:8026 to click the links. Links point to `FRONTEND_URL`.
+- Rate limits and login lockout use Redis. `RATE_LIMIT_ENABLED=false` turns them off, in development only.
+- Endpoints, cookies, CSRF header, error codes and the frontend refresh contract are in [docs/AUTH.md](docs/AUTH.md).
+
 ### Using a real LLM
 
 Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `GOOGLE_API_KEY`) in `.env`, and the same for `EMBEDDING_*`. Keys are only ever read by the backend; never put them in frontend env files.
@@ -71,13 +81,15 @@ Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `
   uv run alembic downgrade -1                                 # roll back one revision
   ```
   In Docker, the `migrate` service runs `alembic upgrade head`, and the backend and worker start only after it succeeds. `/api/v1/health/ready` reports `schema: outdated` if the database is behind the code.
-- **Schema:** 17 tables; see [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-database-schema).
+- **Schema:** 18 tables; see [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-database-schema).
 
 ## Background jobs (Redis + ARQ)
 
 - Services enqueue work through `TaskQueue` (`app/tasks/queue.py`). Passing a `job_id` makes enqueueing idempotent: a second job with the same ID is refused.
 - The worker (`app/tasks/worker.py`) owns its own DB engine and Redis client and runs every job in one transaction. Its heartbeat key is shown as `worker` in the readiness check.
-- Current job: `purge_expired_tokens` (hourly cron).
+- Jobs:
+  - `send_email`: queued only after the request's transaction commits; makes up to 4 attempts with backoff.
+  - `purge_expired_tokens`: hourly cron that removes expired refresh, reset and verification tokens.
 
 ## Health checks
 
@@ -89,7 +101,7 @@ Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `
 ## Tests and quality checks
 
 ```bash
-docker compose up -d db redis     # integration tests need these
+docker compose up -d db redis mailpit   # integration tests need these
 cd backend
 uv run pytest                     # unit + integration
 uv run pytest tests/unit          # unit only (no services)
@@ -99,6 +111,7 @@ uv run mypy app                   # strict
 
 - Integration tests use `TEST_DATABASE_URL` (a database whose name must contain `test`; the schema is dropped and rebuilt) and `TEST_REDIS_URL` (Redis DB 15, which is flushed).
 - Without those services, the integration tests are **skipped**. Set `REQUIRE_INTEGRATION=1` to make them fail instead; CI will set this.
+- Auth tests send real email through a real ARQ worker into Mailpit (`TEST_MAILPIT_URL`) and read the links back from its API.
 - AI providers are always faked in tests, so no API keys are needed.
 
 ## Operational CLI
@@ -115,24 +128,31 @@ uv run python -m app.cli drop-vector-index --dim 1536
 ```
 backend/
   app/
-    api/          deps.py (dependency injection), v1/ routers
-    core/         config, logging, errors, middleware, redis
+    api/          deps.py (dependency injection), cookies.py, v1/ routers (health, auth, users)
+    core/         config, logging, errors, middleware, redis, security (Argon2/JWT/CSRF), rate_limit
     db/           declarative base, engine/session, pgvector helpers
-    models/       SQLAlchemy models (17 tables)
+    models/       SQLAlchemy models (18 tables)
     schemas/      Pydantic request/response models
-    services/     business logic
-    repositories/ data access (from Phase 3)
+    services/     business logic (auth, users, email, audit, health)
+    repositories/ data access (users, tokens)
     ai/           analysis config + versions; chains, graphs, retrieval (later phases)
     tasks/        ARQ worker, queue, jobs
     cli.py        operational commands
   migrations/     Alembic
   tests/          unit/ and integration/
-docs/             ARCHITECTURE.md, EMBEDDINGS.md
+docs/             ARCHITECTURE.md, AUTH.md, EMBEDDINGS.md
 docker-compose.yml, .env.example
 ```
 
 ## Security notes
 
 - `.env` is git-ignored; only `.env.example` (no secrets) is committed.
+- `JWT_SECRET_KEY` must be at least 32 characters. In production, startup also refuses:
+  - placeholder secrets
+  - insecure cookies
+  - disabled rate limiting
+  - a non-https `FRONTEND_URL`
+  - SMTP without TLS
+- Passwords are stored only as Argon2id hashes. Refresh, reset and verification tokens are stored only as SHA-256 hashes.
 - Logs redact passwords, tokens, API keys, cookies and credentials embedded in URLs.
 - Error responses never include stack traces, SQL or submitted values.

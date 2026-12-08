@@ -54,6 +54,7 @@ async def test_worker_lifecycle_and_purge_job(settings: Settings, session: Async
             user_id=user.id,
             token_hash=uuid.uuid4().hex * 2,
             family_id=family,
+            session_started_at=now,
             expires_at=expires_at,
             revoked_at=now if revoked else None,
         )
@@ -97,7 +98,11 @@ async def test_worker_lifecycle_and_purge_job(settings: Settings, session: Async
     finally:
         await shutdown(ctx)
 
-    assert result == {"refresh_tokens": 1, "password_reset_tokens": 2}
+    assert result == {
+        "refresh_tokens": 1,
+        "password_reset_tokens": 2,
+        "email_verification_tokens": 0,
+    }
     session.expire_all()
     remaining_refresh = set((await session.execute(select(RefreshToken.id))).scalars())
     remaining_reset = set((await session.execute(select(PasswordResetToken.id))).scalars())

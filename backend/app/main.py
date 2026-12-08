@@ -14,6 +14,8 @@ from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.cookies import register_cookie_handlers
+from app.api.deps import build_security_helpers
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
@@ -87,10 +89,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json" if settings.docs_enabled else None,
     )
-    # Settings are also needed by dependencies before lifespan runs in some test setups.
+    # Settings and stateless helpers are needed by dependencies; set them here
+    # (not in lifespan) so they exist even when an app is used without lifespan.
     app.state.settings = settings
+    for name, helper in build_security_helpers(settings).items():
+        setattr(app.state, name, helper)
 
     register_exception_handlers(app)
+    register_cookie_handlers(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
