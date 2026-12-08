@@ -43,6 +43,10 @@ class UserRepository:
         )
         return result.scalar_one_or_none() is not None
 
+    async def lock(self, user_id: uuid.UUID) -> None:
+        """Row-lock the user: concurrent inserts of rows referencing it must wait."""
+        await self._session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
     async def delete(self, user_id: uuid.UUID) -> None:
         # Owned rows go with it through ON DELETE CASCADE; audit rows are kept (SET NULL).
         await self._session.execute(delete(User).where(User.id == user_id))

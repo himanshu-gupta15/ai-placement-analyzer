@@ -1,9 +1,11 @@
 from fastapi import APIRouter
 
-from app.api.v1 import auth, health, users
+from app.api.v1 import auth, health, jobs, resumes, users
 from app.schemas.common import ERROR_RESPONSES
 
 api_router = APIRouter(responses=ERROR_RESPONSES)
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
+api_router.include_router(resumes.router)
+api_router.include_router(jobs.router)

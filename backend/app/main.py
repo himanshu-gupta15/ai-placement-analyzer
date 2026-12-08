@@ -20,10 +20,11 @@ from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
-from app.core.middleware import RequestContextMiddleware
+from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
 from app.core.redis import create_arq_redis, create_redis
 from app.db.session import create_engine, create_sessionmaker
 from app.services.health import HealthService
+from app.storage import create_storage
 
 logger = get_logger(__name__)
 
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             redis=app.state.redis,
             settings=settings,
             expected_db_revision=app.state.expected_db_revision,
+            storage=app.state.storage,
         ).readiness()
         logger.info(
             "startup_readiness",
@@ -94,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     for name, helper in build_security_helpers(settings).items():
         setattr(app.state, name, helper)
+    app.state.storage = create_storage(settings)
 
     register_exception_handlers(app)
     register_cookie_handlers(app)
@@ -106,6 +109,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
+    # Multipart framing and form fields need a little room above the file limit.
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.upload_max_bytes + 256 * 1024)
     # Added last so it is the outermost middleware and sees every request.
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router, prefix=settings.api_v1_prefix)

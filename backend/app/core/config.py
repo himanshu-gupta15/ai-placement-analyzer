@@ -49,6 +49,23 @@ KNOWN_EMBEDDING_MODELS: dict[tuple[EmbeddingProvider, str], tuple[int, int]] = {
 }
 
 
+class RateLimitFailureMode(StrEnum):
+    """What rate limiting does when Redis is unreachable."""
+
+    OPEN = "open"  # allow everything (development only)
+    LOCAL = "local"  # fall back to a per-process in-memory limiter
+    CLOSED = "closed"  # refuse rate-limited requests with 503
+
+
+class StorageBackend(StrEnum):
+    LOCAL = "local"
+    S3 = "s3"
+
+
+class OcrProvider(StrEnum):
+    NONE = "none"
+
+
 class ConfigurationError(RuntimeError):
     """Raised when environment configuration is missing or invalid."""
 
@@ -134,6 +151,39 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     login_max_failures_per_email: int = Field(default=10, ge=1)
     login_failure_window_minutes: int = Field(default=15, ge=1)
+    rate_limit_redis_failure_mode: RateLimitFailureMode = RateLimitFailureMode.LOCAL
+    # Bound on in-memory fallback counters (oldest windows are evicted first).
+    rate_limit_local_max_keys: int = Field(default=100_000, ge=100)
+
+    # --- File storage ---
+    storage_backend: StorageBackend = StorageBackend.LOCAL
+    # Outside any web root; must be shared by the API and the worker.
+    storage_local_root: str = "./var/storage"
+    s3_bucket: str | None = None
+    s3_endpoint_url: str | None = None  # set for MinIO / R2 / other S3-compatible stores
+    s3_region: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_force_path_style: bool = False
+    storage_timeout_s: float = Field(default=30.0, gt=0)
+
+    # --- Document uploads and processing ---
+    upload_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    document_max_pages: int = Field(default=30, ge=1, le=500)
+    document_max_text_chars: int = Field(default=200_000, ge=1_000)
+    job_paste_max_chars: int = Field(default=50_000, ge=1_000)
+    # Zip-bomb guards for DOCX (a DOCX is a zip archive).
+    docx_max_uncompressed_bytes: int = Field(default=50 * 1024 * 1024, ge=1024 * 1024)
+    docx_max_entries: int = Field(default=2_000, ge=10)
+    docx_max_compression_ratio: int = Field(default=100, ge=10)
+    # Text sent to the LLM for structured extraction is capped at this length.
+    llm_max_input_chars: int = Field(default=40_000, ge=2_000)
+    ocr_provider: OcrProvider = OcrProvider.NONE
+    # A worker that has not finished a document within this lease is presumed dead.
+    processing_lease_seconds: int = Field(default=900, ge=60)
+    processing_max_attempts: int = Field(default=4, ge=1, le=10)
+    # Upload intents older than this whose document row never committed are orphans.
+    upload_orphan_grace_minutes: int = Field(default=60, ge=5)
 
     # --- Email ---
     frontend_url: str = "http://localhost:3000"
@@ -170,9 +220,18 @@ class Settings(BaseSettings):
             raise ValueError("must start with redis:// or rediss://")
         return value
 
-    @field_validator("smtp_username", "smtp_password", mode="before")
+    @field_validator(
+        "smtp_username",
+        "smtp_password",
+        "s3_bucket",
+        "s3_endpoint_url",
+        "s3_region",
+        "s3_access_key_id",
+        "s3_secret_access_key",
+        mode="before",
+    )
     @classmethod
-    def _blank_smtp_credentials_mean_none(cls, value: object) -> object:
+    def _blank_means_none(cls, value: object) -> object:
         # `SMTP_USERNAME=` in an env file means "no auth"; an empty string would
         # make the SMTP client attempt AUTH, which servers like Mailpit refuse.
         if isinstance(value, str) and not value.strip():
@@ -201,6 +260,7 @@ class Settings(BaseSettings):
             *self._provider_key_problems(),
             *self._embedding_dim_problems(),
             *self._auth_problems(),
+            *self._storage_problems(),
             *self._production_problems(),
         ]
         if problems:
@@ -252,6 +312,15 @@ class Settings(BaseSettings):
             problems.append("SMTP_USE_TLS and SMTP_STARTTLS are mutually exclusive")
         return problems
 
+    def _storage_problems(self) -> list[str]:
+        if self.storage_backend is StorageBackend.S3 and not self.s3_bucket:
+            return ["S3_BUCKET is required when STORAGE_BACKEND=s3"]
+        if self.storage_backend is StorageBackend.S3 and (
+            bool(self.s3_access_key_id) != _has_secret(self.s3_secret_access_key)
+        ):
+            return ["S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together"]
+        return []
+
     def _production_problems(self) -> list[str]:
         if self.env is not Environment.PRODUCTION:
             return []
@@ -275,6 +344,14 @@ class Settings(BaseSettings):
             problems.append("FRONTEND_URL must use https:// when ENV=production")
         if not (self.smtp_use_tls or self.smtp_starttls):
             problems.append("SMTP_USE_TLS or SMTP_STARTTLS must be enabled when ENV=production")
+        if self.rate_limit_redis_failure_mode is RateLimitFailureMode.OPEN:
+            problems.append(
+                "RATE_LIMIT_REDIS_FAILURE_MODE must be 'local' or 'closed' when ENV=production"
+            )
+        if self.storage_backend is StorageBackend.LOCAL and not self.storage_local_root.startswith(
+            "/"
+        ):
+            problems.append("STORAGE_LOCAL_ROOT must be an absolute path when ENV=production")
         return problems
 
     @property

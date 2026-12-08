@@ -1,0 +1,25 @@
+Senior Backend Engineer
+Company: Brightpath Analytics
+Location: Pune, India (hybrid)
+
+About the role
+We are hiring a Senior Backend Engineer to scale our analytics platform.
+
+Responsibilities
+- Design and build REST APIs in Python
+- Own PostgreSQL schema design and query performance
+- Mentor junior engineers and review code
+
+Requirements
+- 5+ years of backend development experience
+- Strong Python and FastAPI or Django
+- Solid SQL and PostgreSQL
+- Experience with Docker and CI/CD pipelines
+- Bachelor's degree in Computer Science or a related field
+
+Nice to have
+- Kubernetes in production
+- Experience with Kafka or other event streaming
+- Familiarity with AWS
+
+We value clear communication and ownership.

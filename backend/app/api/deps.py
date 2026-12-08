@@ -10,6 +10,7 @@ these providers only, so tests can swap any of them via
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -19,15 +20,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.cookies import CSRF_HEADER, CookieNames
 from app.core.config import Settings
 from app.core.errors import ErrorCode, ForbiddenError
-from app.core.rate_limit import RateLimiter, RateLimitPolicy
+from app.core.rate_limit import LocalRateLimitStore, RateLimiter, RateLimitPolicy
 from app.core.security import AccessTokenService, CsrfService, PasswordHasher
 from app.db.session import session_scope
 from app.repositories.users import UserRepository
 from app.services.audit import AuditService, RequestContext
 from app.services.auth import AuthContext, AuthService, Credentials
+from app.services.dispatch import ProcessingDispatcher
 from app.services.email import EmailOutbox, EmailTemplates
+from app.services.files import FileLifecycle
 from app.services.health import HealthService
+from app.services.jobs import JobService
+from app.services.resumes import ResumeService
 from app.services.users import UserService
+from app.storage import FileStorage
 from app.tasks.queue import TaskQueue
 
 USER_AGENT_MAX = 512
@@ -76,6 +82,7 @@ def get_health_service(request: Request, settings: SettingsDep, redis: RedisDep)
         redis=redis,
         settings=settings,
         expected_db_revision=request.app.state.expected_db_revision,
+        storage=request.app.state.storage,
     )
 
 
@@ -93,8 +100,13 @@ def get_request_context(request: Request) -> RequestContext:
     )
 
 
-def get_rate_limiter(settings: SettingsDep, redis: RedisDep) -> RateLimiter:
-    return RateLimiter(redis, enabled=settings.rate_limit_enabled)
+def get_rate_limiter(request: Request, settings: SettingsDep, redis: RedisDep) -> RateLimiter:
+    return RateLimiter(
+        redis,
+        enabled=settings.rate_limit_enabled,
+        failure_mode=settings.rate_limit_redis_failure_mode,
+        fallback=request.app.state.rate_limit_fallback,
+    )
 
 
 def get_audit_service(sessionmaker: SessionmakerDep) -> AuditService:
@@ -167,6 +179,78 @@ async def require_verified(auth: AuthContextDep) -> AuthContext:
 VerifiedAuthDep = Annotated[AuthContext, Depends(require_verified)]
 
 
+def get_storage(request: Request) -> FileStorage:
+    storage: FileStorage = request.app.state.storage
+    return storage
+
+
+StorageDep = Annotated[FileStorage, Depends(get_storage)]
+
+
+def get_file_lifecycle(
+    sessionmaker: SessionmakerDep, storage: StorageDep, settings: SettingsDep
+) -> FileLifecycle:
+    return FileLifecycle(
+        sessionmaker=sessionmaker,
+        storage=storage,
+        orphan_grace=timedelta(minutes=settings.upload_orphan_grace_minutes),
+    )
+
+
+FileLifecycleDep = Annotated[FileLifecycle, Depends(get_file_lifecycle)]
+
+
+def get_dispatcher(sessionmaker: SessionmakerDep, queue: TaskQueueDep) -> ProcessingDispatcher:
+    return ProcessingDispatcher(sessionmaker=sessionmaker, queue=queue)
+
+
+DispatcherDep = Annotated[ProcessingDispatcher, Depends(get_dispatcher)]
+
+
+def get_resume_service(
+    session: DbSession,
+    settings: SettingsDep,
+    files: FileLifecycleDep,
+    storage: StorageDep,
+    dispatcher: DispatcherDep,
+    limiter: RateLimiterDep,
+    audit: AuditServiceDep,
+) -> ResumeService:
+    return ResumeService(
+        session=session,
+        settings=settings,
+        files=files,
+        storage=storage,
+        dispatcher=dispatcher,
+        limiter=limiter,
+        audit=audit,
+    )
+
+
+def get_job_service(
+    session: DbSession,
+    settings: SettingsDep,
+    files: FileLifecycleDep,
+    storage: StorageDep,
+    dispatcher: DispatcherDep,
+    limiter: RateLimiterDep,
+    audit: AuditServiceDep,
+) -> JobService:
+    return JobService(
+        session=session,
+        settings=settings,
+        files=files,
+        storage=storage,
+        dispatcher=dispatcher,
+        limiter=limiter,
+        audit=audit,
+    )
+
+
+ResumeServiceDep = Annotated[ResumeService, Depends(get_resume_service)]
+JobServiceDep = Annotated[JobService, Depends(get_job_service)]
+
+
 def get_user_service(
     request: Request,
     session: DbSession,
@@ -174,6 +258,7 @@ def get_user_service(
     limiter: RateLimiterDep,
     outbox: EmailOutboxDep,
     audit: AuditServiceDep,
+    files: FileLifecycleDep,
 ) -> UserService:
     hasher: PasswordHasher = request.app.state.password_hasher
     return UserService(
@@ -184,6 +269,7 @@ def get_user_service(
         outbox=outbox,
         templates=EmailTemplates(settings),
         audit=audit,
+        files=files,
     )
 
 
@@ -205,4 +291,6 @@ def build_security_helpers(settings: Settings) -> dict[str, object]:
         "password_hasher": PasswordHasher(settings),
         "access_tokens": AccessTokenService(settings),
         "csrf": CsrfService(settings),
+        # Per-process counters used only while Redis is unreachable.
+        "rate_limit_fallback": LocalRateLimitStore(settings.rate_limit_local_max_keys),
     }

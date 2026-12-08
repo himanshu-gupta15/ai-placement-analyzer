@@ -9,9 +9,12 @@ from app.core.rate_limit import SENSITIVE_ACTION_PER_USER, RateLimiter
 from app.core.security import PasswordHasher
 from app.models import User
 from app.models.enums import ThemePreference
+from app.repositories.jobs import JobRepository
+from app.repositories.resumes import ResumeRepository
 from app.repositories.users import UserRepository
 from app.services.audit import AuditAction, AuditService, RequestContext
 from app.services.email import EmailOutbox, EmailTemplates
+from app.services.files import FileLifecycle
 
 
 class UserService:
@@ -25,8 +28,10 @@ class UserService:
         outbox: EmailOutbox,
         templates: EmailTemplates,
         audit: AuditService,
+        files: FileLifecycle,
     ) -> None:
         self._session = session
+        self._files = files
         self._users = users
         self._hasher = hasher
         self._limiter = limiter
@@ -67,6 +72,16 @@ class UserService:
                 "Your password is incorrect.", code=ErrorCode.INVALID_CURRENT_PASSWORD
             )
         email, name, user_id = user.email, user.full_name, user.id
+        # Queue every stored file for deletion in the same transaction as the
+        # account delete; files are removed after commit (and retried by cron).
+        # The row lock makes concurrent uploads wait (then fail on the FK and
+        # discard their file), so no file can slip in after the keys are read.
+        await self._users.lock(user_id)
+        keys = [
+            *await ResumeRepository(self._session).storage_keys_for_user(user_id),
+            *await JobRepository(self._session).storage_keys_for_user(user_id),
+        ]
+        await self._files.schedule_deletion(self._session, keys)
         await self._users.delete(user_id)
         # Recorded after commit with no user FK (the user no longer exists);
         # the id is kept in resource_id for the audit trail.

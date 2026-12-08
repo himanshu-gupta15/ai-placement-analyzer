@@ -47,6 +47,13 @@ class AuditAction:
     PASSWORD_CHANGED = "auth.password_changed"
     PROFILE_UPDATED = "user.profile_updated"
     ACCOUNT_DELETED = "user.account_deleted"
+    RESUME_UPLOADED = "resume.uploaded"
+    RESUME_VERSION_UPLOADED = "resume.version_uploaded"
+    RESUME_DELETED = "resume.deleted"
+    RESUME_VERSION_DELETED = "resume.version_deleted"
+    JOB_CREATED = "job.created"
+    JOB_REQUIREMENTS_EDITED = "job.requirements_edited"
+    JOB_DELETED = "job.deleted"
 
 
 class AuditService:
@@ -60,6 +67,7 @@ class AuditService:
         *,
         user_id: uuid.UUID | None = None,
         resource_id: uuid.UUID | None = None,
+        resource_type: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
         try:
@@ -68,7 +76,8 @@ class AuditService:
                     AuditLog(
                         user_id=user_id,
                         action=action,
-                        resource_type="user" if (user_id or resource_id) else None,
+                        resource_type=resource_type
+                        or ("user" if (user_id or resource_id) else None),
                         resource_id=resource_id or user_id,
                         ip_address=ctx.ip_address,
                         user_agent=ctx.user_agent,
@@ -86,11 +95,17 @@ class AuditService:
         *,
         user_id: uuid.UUID | None = None,
         resource_id: uuid.UUID | None = None,
+        resource_type: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
         async def write() -> None:
             await self.record(
-                action, ctx, user_id=user_id, resource_id=resource_id, metadata=metadata
+                action,
+                ctx,
+                user_id=user_id,
+                resource_id=resource_id,
+                resource_type=resource_type,
+                metadata=metadata,
             )
 
         run_after_commit(session, write)

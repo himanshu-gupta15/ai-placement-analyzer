@@ -19,8 +19,9 @@ node_modules/
 out/
 coverage/
 
-# Local storage of uploaded files
+# Local storage of uploaded files (STORAGE_LOCAL_ROOT); never commit user documents
 storage/
+var/
 uploads/
 
 # OS / editors

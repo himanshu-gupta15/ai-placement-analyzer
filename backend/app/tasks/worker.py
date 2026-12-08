@@ -9,18 +9,28 @@ jobs follow the same one-transaction-per-unit-of-work rule as HTTP requests.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, ClassVar
 
 from arq import cron
 from arq.connections import RedisSettings
 
+from app.ai.providers import create_extractor
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.redis import arq_redis_settings, create_redis
 from app.db.session import create_engine, create_sessionmaker
+from app.documents.ocr import create_ocr_engine
+from app.services.dispatch import ProcessingDispatcher
 from app.services.email import SmtpEmailSender
+from app.services.files import FileLifecycle
+from app.services.processing import DocumentProcessor
+from app.services.recovery import DocumentRecovery
+from app.storage import create_storage
+from app.tasks.documents import process_document, purge_deleted_files, recover_stalled_documents
 from app.tasks.email import send_email
 from app.tasks.maintenance import purge_expired_tokens
+from app.tasks.queue import TaskQueue
 
 logger = get_logger(__name__)
 _settings = get_settings()
@@ -34,7 +44,34 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["sessionmaker"] = create_sessionmaker(engine)
     ctx["app_redis"] = create_redis(_settings)
     ctx["email_sender"] = SmtpEmailSender(_settings)
+    build_document_context(ctx)
     logger.info("worker_started", queue=_settings.queue_name)
+
+
+def build_document_context(ctx: dict[str, Any], settings: Any = None) -> None:
+    """Document-processing collaborators; `ctx` must hold sessionmaker and redis."""
+    settings = settings or _settings
+    storage = create_storage(settings)
+    sessionmaker = ctx["sessionmaker"]
+    dispatcher = ProcessingDispatcher(
+        sessionmaker=sessionmaker, queue=TaskQueue(ctx["redis"], settings.queue_name)
+    )
+    ctx["storage"] = storage
+    ctx["file_lifecycle"] = FileLifecycle(
+        sessionmaker=sessionmaker,
+        storage=storage,
+        orphan_grace=timedelta(minutes=settings.upload_orphan_grace_minutes),
+    )
+    ctx["document_processor"] = DocumentProcessor(
+        sessionmaker=sessionmaker,
+        storage=storage,
+        extractor=create_extractor(settings),
+        ocr=create_ocr_engine(settings),
+        settings=settings,
+    )
+    ctx["document_recovery"] = DocumentRecovery(
+        sessionmaker=sessionmaker, dispatcher=dispatcher, settings=settings
+    )
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -44,9 +81,17 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [purge_expired_tokens, send_email]
+    functions: ClassVar[list[Any]] = [
+        purge_expired_tokens,
+        send_email,
+        process_document,
+        recover_stalled_documents,
+        purge_deleted_files,
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(purge_expired_tokens, minute={7}, run_at_startup=False, unique=True),
+        cron(recover_stalled_documents, minute=set(range(2, 60, 5)), unique=True),
+        cron(purge_deleted_files, minute=set(range(4, 60, 10)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown
@@ -54,7 +99,9 @@ class WorkerSettings:
     queue_name: str = _settings.queue_name
     max_jobs: int = _settings.worker_max_jobs
     job_timeout: int = _settings.worker_job_timeout_s
-    max_tries: int = 4  # send_email retries up to 3 times
+    # send_email retries up to 3 times; process_document up to
+    # PROCESSING_MAX_ATTEMPTS (its attempt budget is enforced in the database).
+    max_tries: int = max(4, _settings.processing_max_attempts + 1)
     keep_result: int = 3600
     health_check_interval: int = 30
     health_check_key: str = f"{_settings.queue_name}:health-check"

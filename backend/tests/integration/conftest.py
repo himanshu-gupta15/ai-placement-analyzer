@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import asyncpg
@@ -87,7 +89,12 @@ def alembic_config(database_url: str) -> Config:
 
 
 @pytest.fixture(scope="session")
-def integration_env() -> Iterator[dict[str, str]]:
+def storage_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("storage")
+
+
+@pytest.fixture(scope="session")
+def integration_env(storage_root: Path) -> Iterator[dict[str, str]]:
     """Point the whole process at the test database/redis and a fake AI setup."""
     db_url, redis_url = integration_urls()
     if not db_url or not redis_url:
@@ -108,6 +115,8 @@ def integration_env() -> Iterator[dict[str, str]]:
         "DATABASE_URL": db_url,
         "REDIS_URL": redis_url,
         "SMTP_PORT": mailpit_settings()[1],
+        "STORAGE_BACKEND": "local",
+        "STORAGE_LOCAL_ROOT": str(storage_root),
     }
     previous = {key: os.environ.get(key) for key in env}
     os.environ.update(env)
@@ -171,6 +180,12 @@ async def _clean_state(request: pytest.FixtureRequest) -> AsyncIterator[None]:
         await redis.flushdb()
     finally:
         await redis.aclose()
+    await asyncio.to_thread(_empty_directory, Path(settings.storage_local_root))
+
+
+def _empty_directory(root: Path) -> None:
+    for child in root.iterdir() if root.exists() else []:
+        shutil.rmtree(child) if child.is_dir() else child.unlink()
 
 
 @pytest.fixture

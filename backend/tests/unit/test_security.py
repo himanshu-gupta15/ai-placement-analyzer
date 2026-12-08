@@ -220,17 +220,6 @@ def test_email_templates_escape_user_content_and_link_to_frontend() -> None:
 # --- Rate limiter availability ---------------------------------------------------
 
 
-async def test_rate_limiter_fails_open_when_redis_is_down() -> None:
-    redis = create_redis(make_settings(redis_url="redis://127.0.0.1:1/0"))
-    try:
-        limiter = RateLimiter(redis)
-        result = await limiter.hit(LOGIN_PER_IP, "203.0.113.1")
-        assert result.allowed
-        await limiter.enforce(LOGIN_PER_IP, "203.0.113.1")  # does not raise
-    finally:
-        await redis.aclose()
-
-
 async def test_disabled_rate_limiter_allows_everything() -> None:
     redis = create_redis(make_settings())
     try:

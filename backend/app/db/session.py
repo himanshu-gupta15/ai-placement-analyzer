@@ -74,6 +74,7 @@ def create_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]
 
 AfterCommitCallback = Callable[[], Awaitable[None]]
 _AFTER_COMMIT_KEY = "after_commit_callbacks"
+_AFTER_ROLLBACK_KEY = "after_rollback_callbacks"
 
 
 def run_after_commit(session: AsyncSession, callback: AfterCommitCallback) -> None:
@@ -85,6 +86,23 @@ def run_after_commit(session: AsyncSession, callback: AfterCommitCallback) -> No
     session.info.setdefault(_AFTER_COMMIT_KEY, []).append(callback)
 
 
+def run_after_rollback(session: AsyncSession, callback: AfterCommitCallback) -> None:
+    """Run `callback` if the current unit of work rolls back.
+
+    Used to undo side effects made outside the database before commit, such as
+    removing a file that was stored for a row that never got committed.
+    """
+    session.info.setdefault(_AFTER_ROLLBACK_KEY, []).append(callback)
+
+
+async def _run_callbacks(callbacks: list[AfterCommitCallback], event: str) -> None:
+    for callback in callbacks:
+        try:
+            await callback()
+        except Exception as exc:
+            logger.error(f"{event}_callback_failed", error_type=type(exc).__name__)
+
+
 @asynccontextmanager
 async def session_scope(
     sessionmaker: async_sessionmaker[AsyncSession],
@@ -92,7 +110,8 @@ async def session_scope(
     """Yield a session inside one transaction: commit on success, roll back on error.
 
     After a successful commit, callbacks registered with `run_after_commit` run
-    in order. Their failures are logged, never raised: the data is committed.
+    in order; after a rollback, those registered with `run_after_rollback` do.
+    Callback failures are logged, never raised.
     """
     async with sessionmaker() as session:
         try:
@@ -100,9 +119,7 @@ async def session_scope(
                 yield session
         except BaseException:
             session.info.pop(_AFTER_COMMIT_KEY, None)
+            await _run_callbacks(session.info.pop(_AFTER_ROLLBACK_KEY, []), "after_rollback")
             raise
-        for callback in session.info.pop(_AFTER_COMMIT_KEY, []):
-            try:
-                await callback()
-            except Exception as exc:
-                logger.error("after_commit_callback_failed", error_type=type(exc).__name__)
+        session.info.pop(_AFTER_ROLLBACK_KEY, None)
+        await _run_callbacks(session.info.pop(_AFTER_COMMIT_KEY, []), "after_commit")

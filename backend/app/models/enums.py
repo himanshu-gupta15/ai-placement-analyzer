@@ -9,11 +9,36 @@ class ThemePreference(StrEnum):
     DARK = "dark"
 
 
-class ExtractionStatus(StrEnum):
+class ProcessingStatus(StrEnum):
+    """Lifecycle of an uploaded document.
+
+    uploaded   -> stored and committed; not yet handed to the queue
+    pending    -> queued for the worker
+    processing -> claimed by a worker (holds a lease)
+    completed  -> text and structured data extracted
+    failed     -> see error_code / error_message / retryable
+    """
+
+    UPLOADED = "uploaded"
     PENDING = "pending"
-    SUCCEEDED = "succeeded"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
     FAILED = "failed"
-    OCR_REQUIRED = "ocr_required"
+
+
+# Statuses the recovery sweeper looks at.
+UNFINISHED_PROCESSING_STATUSES = (
+    ProcessingStatus.UPLOADED,
+    ProcessingStatus.PENDING,
+    ProcessingStatus.PROCESSING,
+)
+
+
+class ProcessingStage(StrEnum):
+    QUEUED = "queued"
+    EXTRACTING_TEXT = "extracting_text"
+    ANALYZING = "analyzing"
+    DONE = "done"
 
 
 class SectionType(StrEnum):
@@ -50,6 +75,11 @@ class RequirementCategory(StrEnum):
     EDUCATION = "education"
     RESPONSIBILITY = "responsibility"
     TOOL = "tool"
+
+
+class Provenance(StrEnum):
+    EXPLICIT = "explicit"
+    INFERRED = "inferred"
 
 
 class RequirementSource(StrEnum):

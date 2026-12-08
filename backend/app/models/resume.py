@@ -18,7 +18,8 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, str_enum
-from app.models.enums import ExtractionStatus, SectionType
+from app.models.enums import SectionType
+from app.models.processing import ProcessingStateMixin, processing_indexes
 
 
 class Resume(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -47,7 +48,7 @@ class Resume(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
 
 
-class ResumeVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+class ResumeVersion(ProcessingStateMixin, UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One uploaded file. The original lives in file storage; extracted text lives here."""
 
     __tablename__ = "resume_versions"
@@ -60,6 +61,7 @@ class ResumeVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index(None, "user_id", "sha256"),
         CheckConstraint("version_number >= 1", name="version_number_positive"),
         CheckConstraint("file_size > 0", name="file_size_positive"),
+        *processing_indexes("resume_versions"),
     )
 
     resume_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
@@ -73,17 +75,11 @@ class ResumeVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     file_size: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     page_count: Mapped[int | None] = mapped_column(Integer)
-    extraction_status: Mapped[ExtractionStatus] = mapped_column(
-        str_enum(ExtractionStatus, "extraction_status"),
-        nullable=False,
-        default=ExtractionStatus.PENDING,
-        server_default=ExtractionStatus.PENDING.value,
-    )
-    extraction_error_code: Mapped[str | None] = mapped_column(String(64))
     raw_text: Mapped[str | None] = mapped_column(Text)
     normalized_text: Mapped[str | None] = mapped_column(Text)
     normalized_text_sha256: Mapped[str | None] = mapped_column(String(64))
-    # Contact details and parser confidence only; sections live in resume_sections.
+    # Verified structured extraction (schema "resume.v1"), every item with its
+    # evidence span; section text and boundaries live in resume_sections.
     parsed: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )

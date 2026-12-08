@@ -89,7 +89,9 @@ async def test_worker_lifecycle_and_purge_job(settings: Settings, session: Async
     kept_refresh = {revoked_live_refresh.id, live_refresh.id}
     kept_reset = {live_reset.id}
 
-    ctx: dict[str, Any] = {}
+    # ARQ puts its Redis pool in ctx before calling startup.
+    arq_redis = create_arq_redis(settings)
+    ctx: dict[str, Any] = {"redis": arq_redis}
     await startup(ctx)
     try:
         from app.tasks.maintenance import purge_expired_tokens
@@ -97,6 +99,7 @@ async def test_worker_lifecycle_and_purge_job(settings: Settings, session: Async
         result = await purge_expired_tokens(ctx)
     finally:
         await shutdown(ctx)
+        await arq_redis.aclose()
 
     assert result == {
         "refresh_tokens": 1,

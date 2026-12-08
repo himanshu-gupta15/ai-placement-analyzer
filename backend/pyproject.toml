@@ -9,12 +9,19 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "arq>=0.28.0",
     "asyncpg>=0.32.0",
+    "boto3>=1.44.20",
     "email-validator>=2.4.0",
     "fastapi>=0.165.2",
+    "langchain-core>=1.9.2",
+    "langchain-google-genai>=4.5.4",
+    "langchain-openai>=1.8.8",
     "pgvector>=0.5.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "pymupdf>=2.2",
+    "python-docx>=1.2.0",
+    "python-multipart>=0.0.34",
     "redis>=5",
     "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
@@ -24,7 +31,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "asgi-lifespan>=2.1.0",
+    "boto3-stubs[s3]>=1.44.20",
     "httpx>=0.29.0",
+    "moto[server]>=5.2.7",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
@@ -40,7 +49,12 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = ["integration: requires PostgreSQL (pgvector) and Redis"]
-filterwarnings = ["error::DeprecationWarning:app.*"]
+filterwarnings = [
+    "error::DeprecationWarning:app.*",
+    # PyMuPDF's SWIG bindings (third-party, harmless; fixed upstream in newer SWIG).
+    "ignore:builtin type Swig:DeprecationWarning",
+    "ignore:builtin type swigvarlink:DeprecationWarning",
+]
 
 [tool.ruff]
 line-length = 100
@@ -53,10 +67,14 @@ ignore = ["S101", "B008"]
 [tool.ruff.lint.per-file-ignores]
 # Tests build DDL/queries from validated test constants only.
 "tests/**" = ["S105", "S106", "S608"]
-"migrations/**" = ["E501"]
+# Migrations interpolate table names from fixed tuples only.
+"migrations/**" = ["E501", "S608"]
 # Error-code / audit-action names like "WEAK_PASSWORD" are not credentials.
 "app/core/errors.py" = ["S105"]
 "app/services/audit.py" = ["S105"]
+# Text processing matches typographic dashes and bullets on purpose.
+"app/documents/**" = ["RUF001"]
+"app/ai/heuristic.py" = ["RUF001"]
 
 [tool.mypy]
 python_version = "3.12"

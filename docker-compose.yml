@@ -7,6 +7,8 @@ x-backend-env: &backend-env
     REDIS_URL: redis://redis:6379/0
     SMTP_HOST: mailpit
     SMTP_PORT: "1025"
+    # Uploaded files: one named volume shared by the API and the worker.
+    STORAGE_LOCAL_ROOT: /data/storage
 
 services:
   db:
@@ -60,6 +62,8 @@ services:
   backend:
     build: ./backend
     <<: *backend-env
+    volumes:
+      - documents:/data/storage
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -78,6 +82,8 @@ services:
     build: ./backend
     <<: *backend-env
     command: ["arq", "app.tasks.worker.WorkerSettings"]
+    volumes:
+      - documents:/data/storage
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -88,3 +94,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  documents:

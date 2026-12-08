@@ -10,10 +10,19 @@ which case they fail (used in CI).
 from __future__ import annotations
 
 import os
+import warnings
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# PyMuPDF's SWIG extension emits a DeprecationWarning while its C module is
+# being created; if a `-W error::DeprecationWarning` filter turns that into an
+# exception inside module init, the interpreter crashes. Import it once here
+# with that warning silenced; later imports reuse the loaded module.
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationWarning)
+    import pymupdf  # noqa: F401
 
 from app.core.config import Settings, load_settings
 
@@ -75,6 +84,7 @@ PRODUCTION_OVERRIDES: dict[str, Any] = {
     "cors_origins": "https://app.example.com",
     "frontend_url": "https://app.example.com",
     "smtp_starttls": True,
+    "storage_local_root": "/var/lib/apa/storage",
 }
 
 

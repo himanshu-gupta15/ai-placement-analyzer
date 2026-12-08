@@ -20,7 +20,12 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 
-RUN useradd --system --uid 10001 --no-create-home appuser
+RUN useradd --system --uid 10001 --no-create-home appuser \
+    && mkdir -p /data/storage \
+    && chown appuser /data/storage \
+    && chmod 0700 /data/storage
+# A new named volume mounted here inherits this owner and mode (no VOLUME
+# instruction: it would leave an anonymous volume behind for one-shot containers).
 USER appuser
 
 EXPOSE 8000

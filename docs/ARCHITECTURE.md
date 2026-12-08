@@ -133,7 +133,7 @@ Both one-time token types are consumed atomically (`UPDATE … SET used_at = now
 
 **resumes**: a logical resume, for example "Backend resume". Columns: `id`, `user_id` FK CASCADE, `title`, `current_version_id` FK→resume_versions (nullable, SET NULL; added after both tables exist because the reference is circular). Unique (`user_id`, `title`).
 
-**resume_versions**: one uploaded file. Columns: `id`, `resume_id` FK CASCADE, `user_id` FK, `version_number`, `original_filename`, `storage_key`, `mime_type`, `file_size`, `sha256`, `page_count`, `extraction_status` (`pending|succeeded|failed|ocr_required`), `extraction_error_code`, `raw_text`, `normalized_text`, `normalized_text_sha256`, `parsed` (JSONB: contact info and parser confidence only), `parser_version`.
+**resume_versions**: one uploaded file. Columns: `id`, `resume_id` FK CASCADE, `user_id` FK, `version_number`, `original_filename`, `storage_key`, `mime_type`, `file_size`, `sha256`, `page_count`, `raw_text`, `normalized_text`, `normalized_text_sha256`, `parsed` (JSONB: the verified structured extraction, every item with its evidence span), `parser_version`, plus the shared **processing state** columns below.
 Unique (`resume_id`, `version_number`). Unique (`user_id`, `sha256`) **is not enforced**: a duplicate upload is detected by a lookup, and the service returns `409` with the existing version ID so the client can choose to reuse it.
 
 **resume_sections**: `id`, `resume_version_id` FK CASCADE, `user_id`, `section_type` (`contact|summary|education|experience|projects|skills|certifications|achievements|other`), `order_index`, `heading_raw`, `content`, `items` (JSONB list of structured entries, such as `{title, org, start, end, bullets[]}`), `char_start`, `char_end` (offsets into `normalized_text`, used to verify evidence).
@@ -141,12 +141,14 @@ Index (`resume_version_id`, `section_type`).
 
 The original file (in storage) and the extracted text (in the DB) are kept separately, as required.
 
+**Processing state** (shared by `resume_versions` and `job_descriptions`, added in migration 0003): `status` (`uploaded|pending|processing|completed|failed`), `processing_stage` (`queued|extracting_text|analyzing|done`), `error_code`, `error_message` (user-facing), `retryable`, `attempt_count`, `processing_generation`, `queued_at`, `processing_started_at`, `processed_at`, `lease_expires_at`, `lease_job_id`, `pages` (JSONB page map: offsets, empty/scanned flags), `extraction_metadata` (JSONB: extractor, warnings, AI provider/model/prompt versions, verification stats). A partial index on unfinished rows serves the recovery sweep. Details: [DOCUMENT_PROCESSING.md](DOCUMENT_PROCESSING.md).
+
 ### Job descriptions
 
-**job_descriptions**: `id`, `user_id` FK CASCADE, `title`, `company_name`, `location`, `experience_level` (`intern|entry|mid|senior|lead|unspecified`), `source` (`paste|file`), `original_filename`, `storage_key`, `raw_text`, `normalized_text`, `seniority_inferred`, `requirements_revision` (int, incremented on each user edit), `extraction_status`, `extraction_error_code`.
+**job_descriptions**: `id`, `user_id` FK CASCADE, `title`, `company_name`, `location`, `experience_level` (`intern|entry|mid|senior|lead|unspecified`), `source` (`paste|file`), `original_filename`, `storage_key`, `mime_type`, `file_size`, `sha256`, `page_count`, `raw_text`, `normalized_text`, `normalized_text_sha256`, `parsed`, `seniority_inferred`, `requirements_revision` (int, incremented on each user edit), plus the processing state columns. `title` and `raw_text` are nullable (filled in by extraction); CHECKs require a file for `source=file` and text for `source=paste`.
 Index (`user_id`, `created_at desc`).
 
-**job_requirements**: one row per requirement, so users can edit them individually. Columns: `id`, `job_description_id` FK CASCADE, `user_id`, `category` (`required_skill|preferred_skill|soft_skill|experience|education|responsibility|tool`), `text`, `normalized_skill` (nullable; canonical taxonomy key), `min_years` (nullable), `source` (`extracted|user_added|user_edited`), `is_deleted_by_user`, `order_index`.
+**job_requirements**: one row per requirement, so users can edit them individually. Columns: `id`, `job_description_id` FK CASCADE, `user_id`, `category` (`required_skill|preferred_skill|soft_skill|experience|education|responsibility|tool`), `text`, `normalized_skill` (nullable; canonical taxonomy key), `min_years` (nullable), `source` (`extracted|user_added|user_edited`), `is_deleted_by_user`, `order_index`, `evidence` (JSONB span `{quote, char_start, char_end, page}` for extracted rows), `provenance` (`explicit|inferred`).
 Index (`job_description_id`, `category`).
 
 ### Analyses
@@ -186,6 +188,10 @@ Unique (`session_id`, `order_index`).
 
 **audit_logs**: `id`, `user_id` FK SET NULL (nullable), `action` (for example `auth.login.success`, `auth.login.failed`, `resume.deleted`, `account.deleted`), `resource_type`, `resource_id`, `ip_address`, `user_agent`, `metadata` (JSONB; never contains document text or secrets). Index (`user_id`, `created_at`). Audit rows are kept, without the user FK, after account deletion.
 
+**document_processing_errors**: history of processing failures for diagnosis: `user_id`, `document_type`, `resume_version_id` / `job_description_id` (composite FKs, CASCADE; exactly one set), `attempt`, `stage`, `error_code`, `message`, `transient`.
+
+**file_deletions**: transactional outbox for physical files: `storage_key` (unique), `not_before`, `attempts`, `last_error`. No user FK, so rows outlive a deleted account until the file is gone.
+
 LangGraph checkpoint tables are created by `langgraph-checkpoint-postgres` in a separate `langgraph` schema, outside our Alembic models.
 
 ### Embedding dimension
@@ -213,17 +219,21 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | POST | /auth/reset-password | Single-use 30 min token; revokes all sessions |
 | GET/PATCH | /users/me | Profile and theme |
 | POST | /users/me/change-password | Requires the current password; revokes other sessions and reissues this one |
-| DELETE | /users/me | Requires the password; deletes the account and all documents and embeddings (stored files from Phase 4) |
-| POST | /resumes/upload | multipart; `resume_id` optional (adds a new version of that resume); 201 with extraction result; 409 on duplicate; 422 with a specific code on bad files |
-| GET | /resumes | Paginated |
-| GET | /resumes/{id} | With versions |
-| GET | /resumes/{id}/versions/{vid} | Sections and parsed data |
-| GET | /resumes/{id}/versions/{vid}/file | Original file download |
-| DELETE | /resumes/{id} · /resumes/{id}/versions/{vid} | Also deletes chunks; 409 if analyses depend on it, unless `?cascade=true` |
-| POST | /jobs | JSON paste or multipart file; runs extraction; 201 |
-| GET | /jobs · /jobs/{id} | Filter by title or company |
-| PUT | /jobs/{id}/requirements | Replaces the edited requirement list; bumps `requirements_revision` |
-| PATCH / DELETE | /jobs/{id} | |
+| DELETE | /users/me | Requires the password; deletes the account, all documents and embeddings, and every stored file (via the deletion outbox) |
+| POST | /resumes | multipart `file` (+ optional `title`); **202** with the new version in `uploaded`/`pending`; processing continues in the worker; 409 `DUPLICATE_DOCUMENT` on an identical file; 413/415/422 with a specific code on bad files |
+| POST | /resumes/{id}/versions | multipart; adds a version and makes it current |
+| GET | /resumes | Paginated, with the current version's processing state |
+| GET / PATCH / DELETE | /resumes/{id} | With versions · rename · delete (all versions and files; 409 `DOCUMENT_IN_USE` if analyses depend on it) |
+| GET | /resumes/{id}/versions/{vid} | Processing state, sections, verified extraction, page map; `?include_text=true` adds the normalized text |
+| GET | /resumes/{id}/versions/{vid}/file | Original file, owner only, always `attachment`, `no-store`, `nosniff`, sandbox CSP |
+| POST | /resumes/{id}/versions/{vid}/retry | Only from a retryable `failed` state |
+| DELETE | /resumes/{id}/versions/{vid} | 409 if it is the only version |
+| POST | /jobs | JSON paste `{text, title?, company_name?}`; 202 |
+| POST | /jobs/upload | multipart PDF/DOCX; 202 |
+| GET | /jobs · /jobs/{id} | `?q=` filters by title or company; detail includes requirements with evidence |
+| PATCH | /jobs/{id} | Title, company, location, experience level |
+| PUT | /jobs/{id}/requirements | Review/edit after extraction: replaces the list; edited rows become `user_edited`, new ones `user_added`, omitted ones are soft-deleted; bumps `requirements_revision`; 409 `DOCUMENT_NOT_READY` before completion |
+| POST | /jobs/{id}/retry · GET /jobs/{id}/file · DELETE /jobs/{id} | As for resumes |
 | POST | /analyses | `{resume_version_id, job_description_id, force?}` plus `Idempotency-Key` header; 202 `{id, status}`; 200 with the existing analysis if the same input was already completed |
 | GET | /analyses | Paginated; filter by status |
 | GET | /analyses/{id} | Status, progress step, and full results when completed |
@@ -244,19 +254,14 @@ Full auth contract (cookies, CSRF header, error codes, frontend refresh flow): [
 
 Path IDs are typed `UUID`, so FastAPI returns 422 for malformed IDs before any DB access. A resource owned by another user returns **404, not 403**, so its existence does not leak.
 
-## 7. Document processing (upload time)
+## 7. Document processing
 
-Pipeline: `validate → store original → extract → normalize → sectionize → LLM structured extraction (optional) → chunk + embed (async)`.
+Implemented in Phase 4; full detail in [DOCUMENT_PROCESSING.md](DOCUMENT_PROCESSING.md).
 
-1. **Validation:** size limit (`MAX_UPLOAD_MB`, default 5); extension allow-list; MIME sniffed from the bytes with `python-magic`, which must agree with the extension; the filename is reduced to a sanitized basename, and the storage key is a UUID, never the user's filename; DOCX is checked as a valid ZIP with limits on uncompressed size and entry count (zip-bomb guard); empty files are rejected.
-2. **PDF (PyMuPDF):** encrypted PDF → `PDF_PASSWORD_PROTECTED`; open failure → `FILE_CORRUPTED`; page cap (`MAX_PAGES`, default 10) → beyond it, `DOCUMENT_TOO_LONG`. **Scanned-PDF detection:** if there are fewer than about 50 extractable characters per page while the pages contain images, return `RESUME_SCANNED_PDF` with an OCR-required message. If `OCR_ENABLED=true`, run Tesseract instead and mark the text `source=ocr` with lower confidence. Text is extracted with `sort=True` blocks to handle multi-column layouts.
-3. **DOCX (python-docx):** paragraphs plus tables, because many resumes are built in tables. Text with no content → `DOCUMENT_EMPTY`.
-4. **Normalization:** Unicode NFKC, removal of control and zero-width characters, ligature fixes, bullet-glyph unification, de-hyphenation across line breaks, whitespace collapse. Line structure is kept so section detection still works.
-5. **Sectionizing:** heading detection with an alias dictionary ("Work History", "Professional Experience", and so on all map to `experience`). The LLM is a fallback for unlabelled layouts. Missing sections are simply absent; nothing downstream assumes a section exists.
-6. **Structured extraction:** a LangChain `with_structured_output(ResumeExtraction)` call runs on the sectioned text. Every extracted skill or claim carries the source quote, and quotes that cannot be found in the text are dropped. If the LLM fails, the upload still succeeds with the heuristic parse, and `parsed.confidence = low`.
-7. **Chunking and embedding:** done in the background after the upload responds. A failure here does not fail the upload; analysis re-attempts it.
-
-JD processing is the same, with a `JobRequirementsExtraction` schema. A JD under about 200 characters, or one with no detectable requirements, returns `JD_TOO_SHORT` or `JD_INVALID`, along with guidance.
+- **Upload (request):** bounded read → type from magic bytes (extension and declared MIME must agree; legacy `.doc`, macro-enabled and zip-bomb DOCX refused) → open once to catch encrypted/unopenable files and the page cap → duplicate check (per user, by SHA-256) → store under a generated key (`users/<uuid>/<kind>/<random>`) → commit → dispatch to the worker. The response is 202.
+- **Processing (ARQ worker):** atomic claim with a lease → extract text (PyMuPDF page by page, column-aware; python-docx paragraphs, tables, content controls, text boxes, headers) → normalize (NFKC, bullets, ligatures, de-hyphenation, page map) → sectionize → **checkpoint** → LangChain structured extraction (`with_structured_output`, Pydantic schemas) → **verification**: every item must quote the document; unlocated items are dropped, and explicit claims whose quote does not contain them become `inferred` → completed.
+- **Failures:** document problems (`DOCUMENT_ENCRYPTED`, `DOCUMENT_CORRUPTED`, `OCR_REQUIRED`, `NO_TEXT_FOUND`, `DOCUMENT_TOO_LONG`, `FILE_MISSING`) fail permanently with a user-facing message; transient ones (storage, database, LLM timeouts/rate limits/invalid output) are retried with backoff up to `PROCESSING_MAX_ATTEMPTS`, then fail retryably. A cron re-dispatches lost jobs and expired leases.
+- **Files:** local disk or S3-compatible storage behind one interface; downloads only through the authenticated API; deletion through a transactional outbox, so document and account deletion always finish removing files.
 
 ## 8. RAG pipeline
 
@@ -350,14 +355,16 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
   - All are cookies (`__Secure-` prefix, `HttpOnly`); the access cookie is `SameSite=Lax` and the refresh cookie is `SameSite=Strict` with a narrow path.
 - **CSRF:** SameSite plus a double-submit token (a non-HttpOnly `csrf_token` cookie, HMAC-bound to the session ID) echoed in an `X-CSRF-Token` header on every state-changing authenticated request. Auth endpoints accept JSON only.
 - **Authorization:** a `get_auth_context` dependency on every protected route (`require_verified` for features that need a verified email); repositories require `user_id`; cross-user access returns 404.
-- **Rate limits** (Redis fixed window, fails open):
+- **Rate limits** (Redis fixed window; when Redis is unreachable `RATE_LIMIT_REDIS_FAILURE_MODE` applies: `local` in-memory counters by default, `closed` = 503, `open` only outside production):
   - login: 30 per 15 min per IP, with lockout after 10 failures per email in 15 min (unknown emails too)
   - register: 10/h per IP
   - forgot-password: 10 per 15 min per IP and 3/h per email
   - token submission: 20 per 15 min per IP
   - resend verification: 3/h per user
   - password change and account deletion: 5 per 15 min per user
-  - uploads and analysis creation are added in later phases
+  - uploads: 30/h per user; job descriptions: 60/h; processing retries: 30/h; downloads: 300/h
+  - request bodies are capped at `UPLOAD_MAX_BYTES` + 256 KB before parsing (413)
+  - analysis creation is added in a later phase
 - **Enumeration resistance:** register, forgot-password, login errors and lockout look the same whether or not an account exists, and unknown-email logins verify against a dummy hash.
 - **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `frame-ancestors`) are set in Next.js middleware and FastAPI.
 - **XSS:** React escaping; LLM and document text is never rendered as HTML (plain text only, no `dangerouslySetInnerHTML`).
@@ -388,7 +395,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 | 1 ✅ | This document | Review |
 | 2 ✅ | FastAPI skeleton, settings, logging, error envelope, DB and session, all models, first Alembic migration, health checks, docker-compose (pgvector, Redis, Mailpit) | Migration up/down, health test |
 | 3 ✅ | Auth (register, login, refresh rotation, logout, email verification, forgot/reset, profile, account deletion), rate limiting, CSRF, audit log | Auth and authorization tests |
-| 4 | Upload validation, PDF/DOCX extraction, normalization, sectionizer, resume and JD services and endpoints | Fixture-driven extraction tests |
+| 4 ✅ | Upload validation, storage, PDF/DOCX extraction, normalization, sectionizer, structured extraction with evidence verification, background processing, resume and JD services and endpoints | Fixture-driven extraction, processing-reliability and file-lifecycle tests; Docker end-to-end |
 | 5 | Provider factories, structured extraction chains, chunking, pgvector store and retriever | Retrieval and isolation tests |
 | 6 | Taxonomy, scoring engine, analysis graph, ARQ worker, analyses endpoints, checkpoint retry | Graph and pipeline integration tests |
 | 7 | Skill gaps and roadmap, recommendations, question generator, mock-interview graph, PDF report | Feature tests |

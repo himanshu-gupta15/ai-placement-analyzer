@@ -119,7 +119,17 @@ Revocation is immediate for access tokens too. Every authenticated request check
 | Secrets in logs | structlog redaction of passwords, tokens, cookies and secrets. Email bodies are never logged | `test_passwords_and_tokens_are_never_logged`; the Docker check found 0 secrets in container logs |
 | Insecure production config | Startup refuses to run in production if any of these hold: `COOKIE_SECURE=false`, `RATE_LIMIT_ENABLED=false`, a placeholder or short `JWT_SECRET_KEY`, a non-https `FRONTEND_URL`, or SMTP without TLS | `test_production_requires_secure_auth_settings` |
 
-**Known trade-off:** if Redis is down, rate limiting and lockout **fail open**, so logins keep working, and an error is logged (`rate_limiter_unavailable`). Readiness reports `degraded` in that state.
+### When Redis is unavailable
+
+Rate limits and lockout never silently switch off. `RATE_LIMIT_REDIS_FAILURE_MODE` decides what happens, and every fallback decision is logged as `rate_limiter_unavailable` (readiness also reports `degraded`):
+
+| Mode | Behaviour while Redis is down | Use |
+|---|---|---|
+| `local` (default) | Counters move to a bounded in-memory store in each API process (`RATE_LIMIT_LOCAL_MAX_KEYS`, oldest windows evicted first). Logins keep working, and per-IP limits and per-email lockout still apply, **per instance** rather than cluster-wide | Production with few instances; development |
+| `closed` | Every rate-limited endpoint (login, register, forgot/reset, refresh, uploads, …) answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 30` until Redis is back | Production where availability matters less than strict limits |
+| `open` | Limits are skipped | Development only: **startup refuses it when `ENV=production`** |
+
+`RATE_LIMIT_ENABLED=false` (development only, also refused in production) turns limiting off entirely. Tests: `tests/unit/test_rate_limit.py` (each mode, window expiry, eviction, production validation) and `tests/integration/test_rate_limit_failure.py` (a real login with Redis unreachable returns 503 in `closed` mode, and in `local` mode still logs users in and returns 429 after the limit).
 
 ## Email
 

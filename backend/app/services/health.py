@@ -2,7 +2,7 @@
 
 Required components (database, schema revision, pgvector) decide whether the
 API is ready at all. Optional ones (Redis, the vector index for the configured
-embedding size, the background worker) only mark it as degraded.
+embedding size, the background worker, file storage) only mark it as degraded.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.db.vector import indexed_dimensions
 from app.schemas.health import ComponentState, ComponentStatus, OverallStatus, ReadinessResponse
+from app.storage import FileStorage
 
 logger = get_logger(__name__)
 
@@ -32,7 +33,9 @@ class HealthService:
         redis: Redis,
         settings: Settings,
         expected_db_revision: str | None,
+        storage: FileStorage | None = None,
     ) -> None:
+        self._storage = storage
         self._engine = engine
         self._redis = redis
         self._settings = settings
@@ -48,7 +51,18 @@ class HealthService:
             components["worker"] = ComponentStatus(
                 status=ComponentState.UNKNOWN, detail="redis_unavailable", required=False
             )
+        if self._storage is not None:
+            components.update(await self._guard("storage", self._check_storage, required=False))
         return ReadinessResponse(status=_overall(components), components=components)
+
+    async def _check_storage(self) -> dict[str, ComponentStatus]:
+        assert self._storage is not None
+        await self._storage.check()
+        return {
+            "storage": ComponentStatus(
+                status=ComponentState.OK, detail=self._storage.backend_name, required=False
+            )
+        }
 
     async def _guard(
         self,
