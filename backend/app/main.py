@@ -1,0 +1,106 @@
+"""FastAPI application factory.
+
+Run with:  uvicorn app.main:create_app --factory
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.router import api_router
+from app.core.config import Settings, get_settings
+from app.core.errors import register_exception_handlers
+from app.core.logging import configure_logging, get_logger
+from app.core.middleware import RequestContextMiddleware
+from app.core.redis import create_arq_redis, create_redis
+from app.db.session import create_engine, create_sessionmaker
+from app.services.health import HealthService
+
+logger = get_logger(__name__)
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def alembic_head_revision() -> str | None:
+    """The newest migration revision shipped with this build."""
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    return ScriptDirectory.from_config(config).get_current_head()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.log_level, settings.log_json)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = create_engine(settings)
+        app.state.settings = settings
+        app.state.engine = engine
+        app.state.sessionmaker = create_sessionmaker(engine)
+        app.state.redis = create_redis(settings)
+        app.state.arq_redis = create_arq_redis(settings)
+        app.state.expected_db_revision = alembic_head_revision()
+
+        logger.info(
+            "app_starting",
+            env=settings.env.value,
+            llm=f"{settings.llm_provider.value}/{settings.llm_model}",
+            embeddings=(
+                f"{settings.embedding_provider.value}/{settings.embedding_model}"
+                f"@{settings.embedding_dim}"
+            ),
+        )
+        # Non-fatal: the process starts and /health/ready reports what is wrong,
+        # so orchestrators can restart dependencies without a crash loop here.
+        report = await HealthService(
+            engine=engine,
+            redis=app.state.redis,
+            settings=settings,
+            expected_db_revision=app.state.expected_db_revision,
+        ).readiness()
+        logger.info(
+            "startup_readiness",
+            status=report.status.value,
+            **{name: c.status.value for name, c in report.components.items()},
+        )
+        try:
+            yield
+        finally:
+            await app.state.arq_redis.aclose()
+            await app.state.redis.aclose()
+            await engine.dispose()
+            logger.info("app_stopped")
+
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/api/docs" if settings.docs_enabled else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.docs_enabled else None,
+    )
+    # Settings are also needed by dependencies before lifespan runs in some test setups.
+    app.state.settings = settings
+
+    register_exception_handlers(app)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+        max_age=600,
+    )
+    # Added last so it is the outermost middleware and sees every request.
+    app.add_middleware(RequestContextMiddleware)
+    app.include_router(api_router, prefix=settings.api_v1_prefix)
+    return app

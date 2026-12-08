@@ -1,0 +1,238 @@
+"""Application settings.
+
+All configuration comes from environment variables (optionally a `.env` file in
+development). Settings are validated once at startup; an invalid or incomplete
+configuration stops the process with a message that names the offending
+variables but never echoes their values.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from functools import lru_cache
+from typing import Annotated, Self
+
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# HNSW / IVFFlat indexes on the pgvector `vector` type support at most 2000 dimensions.
+MAX_INDEXABLE_EMBEDDING_DIM = 2000
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class LLMProvider(StrEnum):
+    OPENAI = "openai"
+    GEMINI = "gemini"
+    FAKE = "fake"  # deterministic provider for tests and offline development only
+
+
+class EmbeddingProvider(StrEnum):
+    OPENAI = "openai"
+    GEMINI = "gemini"
+    FAKE = "fake"
+
+
+# Known embedding models and the dimension range each can produce.
+# Models not listed are accepted with any dimension; the vector size is still
+# validated before every insert (see app.db.vector).
+KNOWN_EMBEDDING_MODELS: dict[tuple[EmbeddingProvider, str], tuple[int, int]] = {
+    (EmbeddingProvider.OPENAI, "text-embedding-3-small"): (1, 1536),
+    (EmbeddingProvider.OPENAI, "text-embedding-3-large"): (1, 3072),
+    (EmbeddingProvider.OPENAI, "text-embedding-ada-002"): (1536, 1536),
+    (EmbeddingProvider.GEMINI, "gemini-embedding-001"): (128, 3072),
+    (EmbeddingProvider.GEMINI, "text-embedding-004"): (1, 768),
+}
+
+
+class ConfigurationError(RuntimeError):
+    """Raised when environment configuration is missing or invalid."""
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- Application ---
+    env: Environment = Environment.DEVELOPMENT
+    app_name: str = "AI Placement Analyzer"
+    api_v1_prefix: str = "/api/v1"
+    log_level: str = "INFO"
+    log_json: bool = False
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
+
+    # --- PostgreSQL ---
+    database_url: str
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout_s: float = Field(default=30.0, gt=0)
+    db_pool_recycle_s: int = Field(default=1800, ge=60)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=1000)
+    db_echo: bool = False
+
+    # --- Redis / task queue ---
+    redis_url: str
+    queue_name: str = "apa:queue"
+    worker_max_jobs: int = Field(default=10, ge=1)
+    worker_job_timeout_s: int = Field(default=600, ge=10)
+
+    # --- LLM ---
+    llm_provider: LLMProvider = LLMProvider.OPENAI
+    llm_model: str = "gpt-4o-mini"
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    llm_timeout_s: float = Field(default=60.0, gt=0)
+    llm_max_retries: int = Field(default=3, ge=0, le=10)
+    openai_api_key: SecretStr | None = None
+    google_api_key: SecretStr | None = None
+
+    # --- Embeddings ---
+    embedding_provider: EmbeddingProvider = EmbeddingProvider.OPENAI
+    embedding_model: str = "text-embedding-3-small"
+    embedding_dim: int = Field(default=1536, ge=1)
+
+    # --- RAG / analysis ---
+    chunk_size: int = Field(default=800, ge=100, le=8000)
+    chunk_overlap: int = Field(default=120, ge=0)
+    retrieval_top_k: int = Field(default=5, ge=1, le=50)
+    retrieval_min_similarity: float = Field(default=0.3, ge=0.0, le=1.0)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+    @field_validator("database_url")
+    @classmethod
+    def _async_driver(cls, value: str) -> str:
+        for prefix in ("postgresql://", "postgres://"):
+            if value.startswith(prefix):
+                return "postgresql+asyncpg://" + value[len(prefix) :]
+        if not value.startswith("postgresql+asyncpg://"):
+            raise ValueError("must be a PostgreSQL URL (postgresql+asyncpg://...)")
+        return value
+
+    @field_validator("redis_url")
+    @classmethod
+    def _redis_scheme(cls, value: str) -> str:
+        if not value.startswith(("redis://", "rediss://")):
+            raise ValueError("must start with redis:// or rediss://")
+        return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _log_level(cls, value: str) -> str:
+        upper = value.upper()
+        if upper not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
+        return upper
+
+    @model_validator(mode="after")
+    def _cross_field_checks(self) -> Self:
+        problems = [
+            *self._chunking_problems(),
+            *self._provider_key_problems(),
+            *self._embedding_dim_problems(),
+            *self._production_problems(),
+        ]
+        if problems:
+            # One error listing everything, so operators can fix all issues at once.
+            raise ValueError("\n".join(problems))
+        return self
+
+    def _chunking_problems(self) -> list[str]:
+        if self.chunk_overlap >= self.chunk_size:
+            return ["CHUNK_OVERLAP must be smaller than CHUNK_SIZE"]
+        return []
+
+    def _provider_key_problems(self) -> list[str]:
+        problems = []
+        needs_openai = (
+            self.llm_provider is LLMProvider.OPENAI
+            or self.embedding_provider is EmbeddingProvider.OPENAI
+        )
+        needs_google = (
+            self.llm_provider is LLMProvider.GEMINI
+            or self.embedding_provider is EmbeddingProvider.GEMINI
+        )
+        if needs_openai and not _has_secret(self.openai_api_key):
+            problems.append("OPENAI_API_KEY is required for the configured OpenAI provider")
+        if needs_google and not _has_secret(self.google_api_key):
+            problems.append("GOOGLE_API_KEY is required for the configured Gemini provider")
+        return problems
+
+    def _embedding_dim_problems(self) -> list[str]:
+        if self.embedding_dim > MAX_INDEXABLE_EMBEDDING_DIM:
+            return [
+                f"EMBEDDING_DIM must be <= {MAX_INDEXABLE_EMBEDDING_DIM} "
+                "(pgvector HNSW index limit); request reduced dimensions from the provider"
+            ]
+        bounds = KNOWN_EMBEDDING_MODELS.get((self.embedding_provider, self.embedding_model))
+        if bounds and not bounds[0] <= self.embedding_dim <= bounds[1]:
+            return [
+                f"EMBEDDING_DIM={self.embedding_dim} is not supported by "
+                f"{self.embedding_provider.value}/{self.embedding_model} "
+                f"(supported: {bounds[0]}-{bounds[1]})"
+            ]
+        return []
+
+    def _production_problems(self) -> list[str]:
+        if self.env is not Environment.PRODUCTION:
+            return []
+        problems = []
+        if (
+            self.llm_provider is LLMProvider.FAKE
+            or self.embedding_provider is EmbeddingProvider.FAKE
+        ):
+            problems.append("fake AI providers are not allowed when ENV=production")
+        if "*" in self.cors_origins:
+            problems.append("CORS_ORIGINS must not contain '*' when ENV=production")
+        if self.db_echo:
+            problems.append("DB_ECHO must be false when ENV=production")
+        return problems
+
+    @property
+    def is_production(self) -> bool:
+        return self.env is Environment.PRODUCTION
+
+    @property
+    def docs_enabled(self) -> bool:
+        return not self.is_production
+
+
+def _has_secret(value: SecretStr | None) -> bool:
+    return value is not None and bool(value.get_secret_value().strip())
+
+
+def load_settings(**overrides: object) -> Settings:
+    """Build settings, converting validation errors into a value-free message."""
+    try:
+        return Settings(**overrides)  # type: ignore[arg-type]
+    except ValidationError as exc:
+        problems = []
+        for error in exc.errors(include_input=False, include_url=False):
+            message = error["msg"].removeprefix("Value error, ")
+            if error["loc"]:
+                field = ".".join(str(part) for part in error["loc"]).upper()
+                problems.append(f"  - {field}: {message}")
+            else:  # cross-field checks: one per line, each names its variables
+                problems.extend(f"  - {part}" for part in message.splitlines())
+        raise ConfigurationError(
+            "Invalid environment configuration:\n" + "\n".join(problems)
+        ) from None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return load_settings()
