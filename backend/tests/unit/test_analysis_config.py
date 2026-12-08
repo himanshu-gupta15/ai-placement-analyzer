@@ -45,6 +45,9 @@ def test_snapshot_contains_all_reproducibility_fields() -> None:
         "retrieval_hybrid",
         "retrieval_candidate_k",
         "retrieval_reranker",
+        "taxonomy_version",
+        "scoring_weights",
+        "analysis_semantic_min_similarity",
     ):
         assert field in data
 
@@ -70,6 +73,7 @@ def test_config_hash_is_stable_for_same_settings() -> None:
         {"retrieval_hybrid": False},
         {"retrieval_candidate_k": 40},
         {"retrieval_reranker": "none"},
+        {"analysis_semantic_min_similarity": 0.7},
     ],
 )
 def test_any_config_change_changes_config_and_input_hash(change: dict[str, object]) -> None:
@@ -109,3 +113,16 @@ def test_request_fingerprint_binds_body_and_configuration() -> None:
     # Same body under a new configuration must not match the stored fingerprint.
     assert fp != compute_request_fingerprint(body, "y" * 64)
     assert fp != compute_request_fingerprint({**body, "force": True}, "x" * 64)
+
+
+def test_snapshot_records_the_weights_that_sum_to_100() -> None:
+    weights = AnalysisConfig.from_settings(make_settings()).scoring_weights
+    assert weights == {
+        "required_skills": 40.0,
+        "preferred_skills": 10.0,
+        "experience": 20.0,
+        "projects": 15.0,
+        "education": 10.0,
+        "ats": 5.0,
+    }
+    assert sum(weights.values()) == 100.0

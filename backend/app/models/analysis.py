@@ -79,6 +79,7 @@ class Analysis(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
         Index("ix_analyses_user_id_created_at", "user_id", text("created_at DESC")),
+        Index("ix_analyses_unfinished", "status", "updated_at", postgresql_where=text(_ACTIVE)),
         Index(None, "user_id", "input_hash", "status"),
         CheckConstraint(
             "overall_score IS NULL OR (overall_score >= 0 AND overall_score <= 100)",

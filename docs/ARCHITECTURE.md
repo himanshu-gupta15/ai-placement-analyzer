@@ -238,10 +238,11 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | POST | /analyses | `{resume_version_id, job_description_id, force?}` plus `Idempotency-Key` header; 202 `{id, status}`; 200 with the existing analysis if the same input was already completed |
 | GET | /analyses | Paginated; filter by status |
 | GET | /analyses/{id} | Status, progress step, and full results when completed |
-| POST | /analyses/{id}/retry | Only from `failed` |
-| GET | /analyses/{id}/report | PDF |
-| GET | /analyses/{id}/skills | Matches grouped by status, with evidence |
-| GET | /analyses/{id}/roadmap | Gaps ordered by priority |
+| POST | /analyses/{id}/retry | Only from `failed`; resumes from the checkpoint |
+| POST | /analyses/{id}/rerun | A fresh analysis of the same documents |
+| GET | /analyses/compare?ids= | 2 to 5 completed analyses side by side |
+| DELETE | /analyses/{id} | 409 while processing |
+| GET | /analyses/{id}/report | `format=md\|json` (Phase 6); PDF in Phase 7 |
 | GET | /dashboard/summary | Counts, average score, recent analyses, and activity, all computed from real rows |
 | POST | /interviews/generate | `{analysis_id, categories[], difficulty?, count}`; synchronous with a timeout, or 202 if large |
 | GET | /interviews/questions | Filter by category, difficulty, saved, completed |
@@ -276,6 +277,8 @@ Full detail: [RAG.md](RAG.md).
 - **Empty retrieval** is a normal outcome: the requirement is evaluated from deterministic matching alone, and the analysis records `retrieval_empty`.
 
 ## 9. LangGraph analysis workflow
+
+> **Implemented in Phase 6.** The graph as built, its reliability guarantees and the API are documented in [ANALYSIS.md](ANALYSIS.md). The plan below is kept for reference. The differences: extraction is never re-run inside the graph, evidence verification runs before scoring, and the LLM project rubric was dropped, so the projects component is deterministic.
 
 ```
 START → validate_input ──invalid──► fail ──► save_analysis → END
@@ -325,7 +328,9 @@ The resume and JD are extracted at **upload** time, so users can preview and edi
 
 The **interview** features use a second small graph: `select_next_question → (await answer) → evaluate_answer → feedback → [next | summarize]`. Its state persists in `interview_sessions` and `interview_responses`, and the graph is resumed per answer request.
 
-## 10. Scoring methodology (v1; full detail goes in docs/SCORING.md in Phase 6)
+## 10. Scoring methodology
+
+> **Implemented in Phase 6**: see [SCORING.md](SCORING.md) for the exact formulas. One change from the plan below: the projects component no longer uses an LLM rubric, so no model output affects the score.
 
 Skill normalization uses a versioned taxonomy file (`ai/skills/taxonomy.yaml`): canonical key, aliases (for example `js` and `javascript`), and family (for example `postgresql` and `mysql` → `sql-databases`).
 
@@ -368,7 +373,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
   - password change and account deletion: 5 per 15 min per user
   - uploads: 30/h per user; job descriptions: 60/h; processing retries: 30/h; downloads: 300/h
   - request bodies are capped at `UPLOAD_MAX_BYTES` + 256 KB before parsing (413)
-  - analysis creation is added in a later phase
+  - analysis creation and retries: `ANALYSIS_REQUESTS_PER_HOUR` (30/h) per user
 - **Enumeration resistance:** register, forgot-password, login errors and lockout look the same whether or not an account exists, and unknown-email logins verify against a dummy hash.
 - **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `frame-ancestors`) are set in Next.js middleware and FastAPI.
 - **XSS:** React escaping; LLM and document text is never rendered as HTML (plain text only, no `dangerouslySetInnerHTML`).
@@ -401,7 +406,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 | 3 ✅ | Auth (register, login, refresh rotation, logout, email verification, forgot/reset, profile, account deletion), rate limiting, CSRF, audit log | Auth and authorization tests |
 | 4 ✅ | Upload validation, storage, PDF/DOCX extraction, normalization, sectionizer, structured extraction with evidence verification, background processing, resume and JD services and endpoints | Fixture-driven extraction, processing-reliability and file-lifecycle tests; Docker end-to-end |
 | 5 ✅ | Embedding providers (OpenAI, Gemini, Hugging Face, offline), section-aware chunking, background indexing, hybrid pgvector + full-text retrieval, search/evidence/reindex API, eval dataset | Retrieval, isolation, failure-mode and eval (Recall@K, Precision@K, MRR) tests; Docker end-to-end |
-| 6 | Taxonomy, scoring engine, analysis graph, ARQ worker, analyses endpoints, checkpoint retry | Graph and pipeline integration tests |
+| 6 ✅ | Taxonomy, deterministic scoring engine, LangGraph analysis with Postgres checkpoints, ARQ worker and recovery, analyses endpoints (history, compare, rerun, retry, delete, report) | Matching, scoring and narrative unit tests; API, isolation, idempotency, injection, checkpoint-resume and recovery integration tests |
 | 7 | Skill gaps and roadmap, recommendations, question generator, mock-interview graph, PDF report | Feature tests |
 | 8 | Frontend: design system, all pages wired to real APIs | Vitest suite plus manual run |
 | 9 | Hardening: edge-case sweep, security review, responsive check, cleanup | Full test run |

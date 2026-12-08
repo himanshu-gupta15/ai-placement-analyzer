@@ -422,7 +422,10 @@ async def test_chunks_of_different_dimensions_coexist_and_search_uses_index(
     assert rows[0] == 1
     assert 3 not in rows
 
+    # Tiny table: force index use. Without enable_sort=off the planner may pick a btree
+    # (user_id) index plus a sort, depending on statistics left by earlier tests.
     await session.execute(text("SET LOCAL enable_seqscan = off"))
+    await session.execute(text("SET LOCAL enable_sort = off"))
     plan = "\n".join(
         (await session.execute(text("EXPLAIN " + str(search)), params)).scalars().all()
     )

@@ -71,15 +71,30 @@ async def upload_resume(
 async def run_document_jobs(
     settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> dict[str, Any]:
-    """Run a real ARQ worker (burst mode) until every queued document job is done."""
+    """Run a real ARQ worker (burst mode) until every queued job is done.
+
+    Covers document processing/indexing and analyses (with the real Postgres
+    LangGraph checkpointer).
+    """
+    from app.tasks.analyses import (
+        build_analysis_context,
+        close_checkpointer,
+        open_checkpointer,
+        recover_analyses,
+        run_analysis,
+    )
+
     redis = create_arq_redis(settings)
     ctx = document_context(settings, sessionmaker, redis)
+    build_analysis_context(ctx, settings, await open_checkpointer(ctx, settings))
     worker = Worker(
         functions=[
             process_document,
             index_document,
             recover_stalled_documents,
             purge_deleted_files,
+            run_analysis,
+            recover_analyses,
         ],
         redis_pool=redis,
         queue_name=settings.queue_name,
@@ -92,6 +107,7 @@ async def run_document_jobs(
     try:
         await worker.main()
     finally:
+        await close_checkpointer(ctx)
         await redis.aclose()
     return ctx
 

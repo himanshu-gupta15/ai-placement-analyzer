@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 5 of 10 (RAG: embeddings, indexing and hybrid retrieval) is complete. Scoring and analysis, interviews and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap).
+**Status:** Phase 6 of 10 (deterministic scoring and the LangGraph analysis workflow) is complete. Interviews, reports and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md).
 
 ## Architecture at a glance
 
@@ -82,6 +82,17 @@ curl -b jar.txt localhost:8000/api/v1/resumes/<resume_id>/versions/<version_id> 
 
 Files go to `STORAGE_LOCAL_ROOT` (`./var/storage` on the host, which is git-ignored; the `documents` volume at `/data/storage` in Docker).
 
+### Analyses in development
+
+```bash
+curl -b jar.txt -H "X-CSRF-Token: <csrf>" -H "Idempotency-Key: $(uuidgen)" -H "Content-Type: application/json" \
+     -d '{"resume_version_id":"<version_id>","job_description_id":"<job_id>"}' localhost:8000/api/v1/analyses  # 202
+curl -b jar.txt localhost:8000/api/v1/analyses/<analysis_id>                                # poll status / progress_step
+curl -b jar.txt -OJ "localhost:8000/api/v1/analyses/<analysis_id>/report?format=md"
+```
+
+The worker runs the analysis (LangGraph, with checkpoints in the `langgraph` schema). With `LLM_PROVIDER=fake`, the explanations use the deterministic template. The score never depends on the LLM.
+
 ## Database
 
 - **Engine:** PostgreSQL 16 with the `vector` (pgvector) and `citext` extensions, both created by the first migration.
@@ -156,7 +167,8 @@ backend/
     schemas/      Pydantic request/response models
     services/     business logic (auth, users, email, audit, health, resumes, jobs, processing, files, indexing, search)
     repositories/ data access (users, tokens, resumes, jobs, processing state, file deletions, chunks, indexing state)
-    ai/           analysis config, extraction schemas/prompts/chains, evidence verification, embeddings, rag/ (chunking, retrieval, eval)
+    ai/           analysis config, extraction, evidence verification, embeddings, rag/, skills/ (taxonomy),
+                  analysis/ (matching, profile, gaps, narrative), scoring/ (engine), graphs/ (LangGraph analysis)
     tasks/        ARQ worker, queue, jobs
     cli.py        operational commands
   migrations/     Alembic

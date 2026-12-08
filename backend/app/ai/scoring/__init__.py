@@ -1,7 +1,8 @@
-"""Deterministic scoring engine (implemented in Phase 6).
+"""Deterministic scoring engine.
 
-SCORING_VERSION identifies the scoring algorithm and weights. Bump it whenever
-scoring logic or weights change; it is part of every analysis' config hash.
+SCORING_VERSION identifies the scoring algorithm, weights and skill taxonomy.
+Bump it whenever scoring logic, weights or taxonomy.yaml change; it is part of
+every analysis' config hash, so old results are never reused under new rules.
 """
 
 SCORING_VERSION = "s1.0.0"

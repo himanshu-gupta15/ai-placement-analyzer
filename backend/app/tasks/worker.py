@@ -29,6 +29,13 @@ from app.services.indexing import DocumentIndexer
 from app.services.processing import DocumentProcessor
 from app.services.recovery import DocumentRecovery
 from app.storage import create_storage
+from app.tasks.analyses import (
+    build_analysis_context,
+    close_checkpointer,
+    open_checkpointer,
+    recover_analyses,
+    run_analysis,
+)
 from app.tasks.documents import (
     index_document,
     process_document,
@@ -52,6 +59,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["app_redis"] = create_redis(_settings)
     ctx["email_sender"] = SmtpEmailSender(_settings)
     build_document_context(ctx)
+    build_analysis_context(ctx, _settings, await open_checkpointer(ctx, _settings))
     logger.info("worker_started", queue=_settings.queue_name)
 
 
@@ -88,6 +96,7 @@ def build_document_context(ctx: dict[str, Any], settings: Any = None) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    await close_checkpointer(ctx)
     await ctx["app_redis"].aclose()
     await ctx["engine"].dispose()
     logger.info("worker_stopped")
@@ -101,11 +110,14 @@ class WorkerSettings:
         index_document,
         recover_stalled_documents,
         purge_deleted_files,
+        run_analysis,
+        recover_analyses,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(purge_expired_tokens, minute={7}, run_at_startup=False, unique=True),
         cron(recover_stalled_documents, minute=set(range(2, 60, 5)), unique=True),
         cron(purge_deleted_files, minute=set(range(4, 60, 10)), unique=True),
+        cron(recover_analyses, minute=set(range(3, 60, 5)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown

@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict
 
 from app.ai.prompts import PROMPT_VERSION
 from app.ai.scoring import SCORING_VERSION
+from app.ai.scoring.engine import DEFAULT_WEIGHTS
+from app.ai.skills.taxonomy import get_taxonomy
 from app.core.config import Settings
 
 
@@ -44,6 +46,9 @@ class AnalysisConfig(BaseModel):
     retrieval_hybrid: bool
     retrieval_candidate_k: int
     retrieval_reranker: str
+    taxonomy_version: str
+    analysis_semantic_min_similarity: float
+    scoring_weights: dict[str, float]
 
     @classmethod
     def from_settings(cls, settings: Settings) -> AnalysisConfig:
@@ -64,6 +69,9 @@ class AnalysisConfig(BaseModel):
             retrieval_hybrid=settings.retrieval_hybrid,
             retrieval_candidate_k=settings.retrieval_candidate_k,
             retrieval_reranker=settings.retrieval_reranker.value,
+            taxonomy_version=get_taxonomy().version,
+            analysis_semantic_min_similarity=settings.analysis_semantic_min_similarity,
+            scoring_weights=DEFAULT_WEIGHTS.as_dict(),
         )
 
     @property

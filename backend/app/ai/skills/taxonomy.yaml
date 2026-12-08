@@ -1,0 +1,133 @@
+# Skill taxonomy used by deterministic matching (see docs/SCORING.md).
+#
+# key:      canonical id (lowercase)
+# name:     display name
+# aliases:  other spellings, matched as whole terms, case-insensitive
+# family:   siblings that are partial substitutes (PostgreSQL ~ MySQL)
+# implies:  skills this one demonstrates (PostgreSQL work shows SQL)
+# case_sensitive: match name/aliases with exact case only (short or common words: Go, C, R)
+#
+# Bump `version` whenever entries change: it is part of the scoring version.
+version: "t1.0.0"
+skills:
+  # --- languages
+  - {key: python, name: Python, aliases: [python3]}
+  - {key: java, name: Java, aliases: [java8, java 11, java 17], family: jvm}
+  - {key: kotlin, name: Kotlin, family: jvm}
+  - {key: scala, name: Scala, family: jvm}
+  - {key: javascript, name: JavaScript, aliases: [js, ecmascript, es6]}
+  - {key: typescript, name: TypeScript, implies: [javascript]}
+  - {key: go, name: Go, aliases: [Golang, golang], case_sensitive: true}
+  - {key: rust, name: Rust}
+  - {key: c, name: C, family: c-family, case_sensitive: true}
+  - {key: cpp, name: C++, aliases: [cpp, c plus plus], family: c-family}
+  - {key: csharp, name: C#, aliases: [c sharp, csharp], family: dotnet}
+  - {key: dotnet, name: .NET, aliases: [dotnet, asp.net, .net core], family: dotnet}
+  - {key: ruby, name: Ruby}
+  - {key: php, name: PHP}
+  - {key: swift, name: Swift, family: mobile}
+  - {key: r, name: R, aliases: [R language, RStudio], case_sensitive: true}
+  - {key: sql, name: SQL, aliases: [structured query language]}
+  - {key: bash, name: Bash, aliases: [shell scripting, shell scripts], family: scripting}
+  # --- web backends
+  - {key: fastapi, name: FastAPI, family: python-web, implies: [python, rest-api]}
+  - {key: django, name: Django, aliases: [django rest framework, drf], family: python-web, implies: [python]}
+  - {key: flask, name: Flask, family: python-web, implies: [python]}
+  - {key: nodejs, name: Node.js, aliases: [node, nodejs, node js], family: js-backend, implies: [javascript]}
+  - {key: express, name: Express, aliases: [express.js, expressjs], family: js-backend, implies: [nodejs]}
+  - {key: nestjs, name: NestJS, aliases: [nest.js], family: js-backend, implies: [nodejs, typescript]}
+  - {key: spring, name: Spring, aliases: [spring boot, springboot, spring framework], family: jvm-web, implies: [java]}
+  - {key: rails, name: Ruby on Rails, aliases: [ruby on rails, ror], family: ruby-web, implies: [ruby]}
+  - {key: laravel, name: Laravel, family: php-web, implies: [php]}
+  - {key: rest-api, name: REST APIs, aliases: [restful, rest api, rest apis, restful apis, restful api, rest services]}
+  - {key: graphql, name: GraphQL}
+  - {key: grpc, name: gRPC}
+  - {key: microservices, name: Microservices, aliases: [microservice, micro-services]}
+  # --- frontend
+  - {key: react, name: React, aliases: [react.js, reactjs], family: js-frontend, implies: [javascript]}
+  - {key: nextjs, name: Next.js, aliases: [next.js, nextjs, next js], family: js-frontend, implies: [react]}
+  - {key: angular, name: Angular, aliases: [angularjs], family: js-frontend, implies: [typescript]}
+  - {key: vue, name: Vue, aliases: [vue.js, vuejs], family: js-frontend, implies: [javascript]}
+  - {key: svelte, name: Svelte, aliases: [sveltekit], family: js-frontend, implies: [javascript]}
+  - {key: html, name: HTML, aliases: [html5]}
+  - {key: css, name: CSS, aliases: [css3]}
+  - {key: tailwind, name: Tailwind CSS, aliases: [tailwind css, tailwindcss], family: css-frameworks, implies: [css]}
+  - {key: redux, name: Redux, family: js-state, implies: [react]}
+  - {key: react-native, name: React Native, family: mobile, implies: [react]}
+  - {key: flutter, name: Flutter, family: mobile}
+  - {key: android, name: Android, family: mobile}
+  - {key: ios, name: iOS, family: mobile}
+  # --- databases
+  - {key: postgresql, name: PostgreSQL, aliases: [postgres, psql, postgre sql], family: sql-databases, implies: [sql]}
+  - {key: mysql, name: MySQL, family: sql-databases, implies: [sql]}
+  - {key: sqlite, name: SQLite, family: sql-databases, implies: [sql]}
+  - {key: sql-server, name: SQL Server, aliases: [mssql, ms sql, microsoft sql server], family: sql-databases, implies: [sql]}
+  - {key: oracle-db, name: Oracle Database, aliases: [oracle db, oracle database, pl/sql], family: sql-databases, implies: [sql]}
+  - {key: mongodb, name: MongoDB, aliases: [mongo], family: nosql}
+  - {key: cassandra, name: Cassandra, family: nosql}
+  - {key: dynamodb, name: DynamoDB, family: nosql}
+  - {key: redis, name: Redis, family: caches}
+  - {key: elasticsearch, name: Elasticsearch, aliases: [elastic search, opensearch], family: search-engines}
+  - {key: snowflake, name: Snowflake, family: warehouses, implies: [sql]}
+  - {key: bigquery, name: BigQuery, family: warehouses, implies: [sql]}
+  - {key: redshift, name: Redshift, family: warehouses, implies: [sql]}
+  - {key: orm, name: ORMs, aliases: [orm, sqlalchemy, hibernate, prisma, sequelize, typeorm]}
+  # --- cloud & devops
+  - {key: aws, name: AWS, aliases: [amazon web services, ec2, aws lambda], family: cloud}
+  - {key: gcp, name: Google Cloud, aliases: [google cloud, google cloud platform], family: cloud}
+  - {key: azure, name: Azure, aliases: [microsoft azure], family: cloud}
+  - {key: docker, name: Docker, aliases: [containerised, containerized, containerisation, containerization, dockerfile], family: containers}
+  - {key: kubernetes, name: Kubernetes, aliases: [k8s, eks, gke, aks], family: orchestration, implies: [docker]}
+  - {key: openshift, name: OpenShift, family: orchestration}
+  - {key: terraform, name: Terraform, family: iac}
+  - {key: pulumi, name: Pulumi, family: iac}
+  - {key: cloudformation, name: CloudFormation, family: iac}
+  - {key: ansible, name: Ansible, family: config-management}
+  - {key: ci-cd, name: CI/CD, aliases: [ci/cd, continuous integration, continuous delivery, continuous deployment]}
+  - {key: github-actions, name: GitHub Actions, family: ci-tools, implies: [ci-cd]}
+  - {key: jenkins, name: Jenkins, family: ci-tools, implies: [ci-cd]}
+  - {key: gitlab-ci, name: GitLab CI, aliases: [gitlab ci/cd], family: ci-tools, implies: [ci-cd]}
+  - {key: circleci, name: CircleCI, family: ci-tools, implies: [ci-cd]}
+  - {key: git, name: Git, aliases: [github, gitlab, bitbucket, version control]}
+  - {key: linux, name: Linux, aliases: [unix, ubuntu]}
+  - {key: nginx, name: Nginx, family: web-servers}
+  - {key: prometheus, name: Prometheus, family: observability}
+  - {key: grafana, name: Grafana, family: observability}
+  - {key: observability, name: Observability, aliases: [distributed tracing, opentelemetry]}
+  # --- messaging & data engineering
+  - {key: kafka, name: Kafka, aliases: [apache kafka, kafka connect], family: messaging}
+  - {key: rabbitmq, name: RabbitMQ, family: messaging}
+  - {key: sqs, name: Amazon SQS, aliases: [aws sqs], family: messaging}
+  - {key: event-streaming, name: Event streaming, aliases: [stream processing, streaming data, event-driven]}
+  - {key: spark, name: Apache Spark, aliases: [pyspark, apache spark], family: data-processing}
+  - {key: flink, name: Apache Flink, aliases: [apache flink], family: data-processing}
+  - {key: hadoop, name: Hadoop, family: data-processing}
+  - {key: airflow, name: Airflow, aliases: [apache airflow], family: workflow-orchestration}
+  - {key: dagster, name: Dagster, family: workflow-orchestration}
+  - {key: dbt, name: dbt, aliases: [data build tool], family: transformation, implies: [sql]}
+  - {key: etl, name: ETL, aliases: [elt, data pipelines, data pipeline]}
+  - {key: tableau, name: Tableau, family: bi-tools}
+  - {key: power-bi, name: Power BI, aliases: [powerbi], family: bi-tools}
+  # --- data science & ML
+  - {key: machine-learning, name: Machine learning, aliases: [ml, machine-learning]}
+  - {key: deep-learning, name: Deep learning, aliases: [neural networks, deep-learning], implies: [machine-learning]}
+  - {key: pytorch, name: PyTorch, family: ml-frameworks, implies: [python, deep-learning]}
+  - {key: tensorflow, name: TensorFlow, aliases: [keras], family: ml-frameworks, implies: [python, deep-learning]}
+  - {key: scikit-learn, name: scikit-learn, aliases: [sklearn, scikit learn], family: ml-libraries, implies: [python, machine-learning]}
+  - {key: pandas, name: pandas, family: data-libraries, implies: [python]}
+  - {key: numpy, name: NumPy, family: data-libraries, implies: [python]}
+  - {key: nlp, name: NLP, aliases: [natural language processing]}
+  - {key: llm, name: LLMs, aliases: [large language models, llms, langchain, openai api, prompt engineering, rag]}
+  - {key: computer-vision, name: Computer vision, aliases: [opencv]}
+  - {key: statistics, name: Statistics, aliases: [statistical analysis]}
+  # --- testing & practices
+  - {key: pytest, name: pytest, family: testing-tools, implies: [testing, python]}
+  - {key: jest, name: Jest, family: testing-tools, implies: [testing, javascript]}
+  - {key: junit, name: JUnit, family: testing-tools, implies: [testing, java]}
+  - {key: cypress, name: Cypress, aliases: [playwright, selenium], family: e2e-testing, implies: [testing]}
+  - {key: testing, name: Automated testing, aliases: [unit testing, unit tests, integration tests, integration testing, test automation, tdd]}
+  - {key: agile, name: Agile, aliases: [scrum, kanban]}
+  - {key: system-design, name: System design, aliases: [distributed systems, scalable systems, system architecture]}
+  - {key: data-structures, name: Data structures and algorithms, aliases: [data structures, algorithms, dsa]}
+  - {key: oop, name: Object-oriented programming, aliases: [object oriented programming, object-oriented, oops]}
+  - {key: security, name: Application security, aliases: [owasp, oauth, oauth2, web security]}

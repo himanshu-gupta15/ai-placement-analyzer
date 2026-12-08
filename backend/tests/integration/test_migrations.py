@@ -69,3 +69,15 @@ async def test_index_for_additional_dimension_can_be_added_and_is_dropped_on_dow
         await conn.execute(text(drop_hnsw_index_sql(16)))
         assert 16 not in await indexed_dimensions(conn)
     assert hnsw_index_name(16).endswith("_16")
+
+
+async def test_analysis_workflow_migration_objects(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        schemas = set((await conn.execute(text("SELECT nspname FROM pg_namespace"))).scalars())
+        assert "langgraph" in schemas
+        indexdef = (
+            await conn.execute(
+                text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_analyses_unfinished'")
+            )
+        ).scalar_one()
+        assert "WHERE" in indexdef and "pending" in indexdef

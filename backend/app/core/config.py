@@ -150,6 +150,10 @@ class Settings(BaseSettings):
     retrieval_reranker: RerankStrategy = RerankStrategy.LEXICAL
     # Per-user cap on free-text searches (each one costs an embedding call).
     search_requests_per_hour: int = Field(default=300, ge=1)
+    analysis_requests_per_hour: int = Field(default=30, ge=1)
+    # Vector similarity a resume passage needs before it earns *partial* credit for a
+    # skill it doesn't name. Stricter than the retrieval floor; model-specific.
+    analysis_semantic_min_similarity: float = Field(default=0.5, ge=0.0, le=1.0)
 
     # --- Authentication ---
     # HMAC key for access JWTs and CSRF tokens. Generate with:

@@ -25,6 +25,7 @@ from app.core.rate_limit import LocalRateLimitStore, RateLimiter, RateLimitPolic
 from app.core.security import AccessTokenService, CsrfService, PasswordHasher
 from app.db.session import session_scope
 from app.repositories.users import UserRepository
+from app.services.analyses import AnalysisService
 from app.services.audit import AuditService, RequestContext
 from app.services.auth import AuthContext, AuthService, Credentials
 from app.services.dispatch import ProcessingDispatcher
@@ -278,6 +279,15 @@ def get_search_service(
 
 
 SearchServiceDep = Annotated[SearchService, Depends(get_search_service)]
+
+
+def get_analysis_service(
+    session: DbSession, settings: SettingsDep, limiter: RateLimiterDep, queue: TaskQueueDep
+) -> AnalysisService:
+    return AnalysisService(session=session, settings=settings, limiter=limiter, queue=queue)
+
+
+AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 
 
 def get_user_service(
