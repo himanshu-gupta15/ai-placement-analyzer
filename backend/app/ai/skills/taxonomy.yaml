@@ -8,7 +8,7 @@
 # case_sensitive: match name/aliases with exact case only (short or common words: Go, C, R)
 #
 # Bump `version` whenever entries change: it is part of the scoring version.
-version: "t1.0.0"
+version: "t1.1.0"
 skills:
   # --- languages
   - {key: python, name: Python, aliases: [python3]}
@@ -117,7 +117,9 @@ skills:
   - {key: pandas, name: pandas, family: data-libraries, implies: [python]}
   - {key: numpy, name: NumPy, family: data-libraries, implies: [python]}
   - {key: nlp, name: NLP, aliases: [natural language processing]}
-  - {key: llm, name: LLMs, aliases: [large language models, llms, langchain, openai api, prompt engineering, rag]}
+  - {key: llm, name: LLMs, aliases: [large language models, llms, openai api, prompt engineering]}
+  - {key: langchain, name: LangChain, aliases: [langgraph], implies: [llm]}
+  - {key: rag, name: RAG, aliases: [retrieval augmented generation, retrieval-augmented generation], implies: [llm]}
   - {key: computer-vision, name: Computer vision, aliases: [opencv]}
   - {key: statistics, name: Statistics, aliases: [statistical analysis]}
   # --- testing & practices

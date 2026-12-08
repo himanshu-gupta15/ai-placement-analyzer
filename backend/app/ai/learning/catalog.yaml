@@ -1,0 +1,261 @@
+# Learning catalog for skill-gap analysis and roadmaps (see docs/ADVANCED_AI_FEATURES.md).
+#
+# tracks: milestone content per kind of skill and level. Placeholders: {skill} (the skill),
+#         {role} (the target role), {related} (a related skill the resume shows, or "your stack").
+# kinds:  taxonomy family / skill key -> track. Anything else uses the "general" track.
+# docs:   official documentation links. Only links that resolved (HTTP 200) when checked on
+#         `docs_checked_on` are listed; anything else is offered as a search suggestion, never
+#         as a claimed resource. Re-check them when bumping `version`.
+version: "lc1.0.0"
+docs_checked_on: "2026-12-08"
+hours: {beginner: 10, intermediate: 20, advanced: 30}
+tracks:
+  language:
+    beginner:
+      title: "{skill} fundamentals"
+      objectives: ["Write and run small {skill} programs with the standard tooling", "Use the core data types, control flow, functions and error handling", "Read and follow the official {skill} documentation"]
+      exercises: ["Solve 10 easy problems in {skill} (strings, lists or arrays, maps)", "Write a command-line tool that reads a file and prints statistics about it"]
+      project: "A small command-line utility in {skill} with input validation and a README"
+    intermediate:
+      title: "Idiomatic {skill} for a {role}"
+      objectives: ["Structure a multi-file {skill} project with modules or packages", "Write automated tests and use a linter or formatter", "Use the standard library for files, dates, collections and HTTP"]
+      exercises: ["Refactor an earlier program into modules and add unit tests", "Solve 10 medium problems in {skill}, timing yourself"]
+      project: "A {skill} service or library used by another project, with tests and continuous integration"
+    advanced:
+      title: "{skill} in production"
+      objectives: ["Profile and optimize a slow {skill} program", "Handle concurrency or asynchronous work safely in {skill}", "Explain {skill} internals interviewers ask about (memory, runtime, typing)"]
+      exercises: ["Profile a program, fix the hottest path and measure the gain", "Write a concurrent or async program with proper error handling and timeouts"]
+      project: "Rebuild a part of one of your projects in {skill} and document the trade-offs"
+  backend:
+    beginner:
+      title: "First API with {skill}"
+      objectives: ["Build CRUD endpoints with {skill}", "Validate input and return proper status codes", "Understand routing, request handling and middleware"]
+      exercises: ["Follow the official {skill} tutorial end to end", "Add input validation and error responses to every endpoint"]
+      project: "A REST API for a to-do or notes app in {skill}, backed by a database"
+    intermediate:
+      title: "{skill} with a database, auth and tests"
+      objectives: ["Connect {skill} to a relational database with migrations", "Add authentication and per-user authorization", "Write integration tests against a real database"]
+      exercises: ["Add login and make sure users can only see their own data", "Write integration tests for the main endpoints and run them in CI"]
+      project: "A multi-user {skill} API (for example a job tracker) with auth, pagination and tests"
+    advanced:
+      title: "Production-ready {skill} services"
+      objectives: ["Run long tasks in a background worker", "Add caching, rate limiting and structured logging", "Containerize and deploy the service with health checks"]
+      exercises: ["Move a slow endpoint to a background job and report its status", "Load-test an endpoint, find the bottleneck and fix it"]
+      project: "Deploy your {skill} API with Docker, a worker and monitoring, and write up the architecture"
+  frontend:
+    beginner:
+      title: "{skill} basics"
+      objectives: ["Build components and pass data with props", "Manage state and handle user events", "Render lists and conditional UI"]
+      exercises: ["Follow the official {skill} tutorial", "Rebuild a simple page (profile card, list with filters) from a screenshot"]
+      project: "A small interactive {skill} app, for example a habit tracker stored in local storage"
+    intermediate:
+      title: "Data-driven {skill} apps"
+      objectives: ["Fetch data from an API with loading and error states", "Build accessible forms with validation", "Route between pages and keep state in the URL"]
+      exercises: ["Connect a {skill} app to a public API with pagination", "Audit a page with the browser's accessibility tools and fix the issues"]
+      project: "A {skill} front end for one of your APIs, with authentication and forms"
+    advanced:
+      title: "{skill} performance and testing"
+      objectives: ["Measure and fix rendering performance", "Write component and end-to-end tests", "Ship a production build with good Core Web Vitals"]
+      exercises: ["Profile a slow screen and remove unnecessary re-renders", "Add component tests and one end-to-end test for the main flow"]
+      project: "Polish and deploy a {skill} app with tests, error tracking and a performance report"
+  database:
+    beginner:
+      title: "{skill} fundamentals"
+      objectives: ["Model data as tables or documents with keys", "Write queries that filter, sort, join or aggregate", "Understand indexes at a basic level"]
+      exercises: ["Design a schema for a small app (users, posts, comments) and query it", "Write 15 queries of increasing difficulty on a sample dataset"]
+      project: "A database for one of your projects, with a seed script and documented queries"
+    intermediate:
+      title: "Using {skill} from an application"
+      objectives: ["Use transactions correctly", "Add indexes for real query patterns and read query plans", "Manage schema changes with migrations"]
+      exercises: ["Find a slow query with the query planner and add the right index", "Write a migration that changes a column without losing data"]
+      project: "Connect {skill} to an API with migrations, transactions and indexes for its main queries"
+    advanced:
+      title: "{skill} at scale"
+      objectives: ["Explain isolation levels, locking and concurrency problems", "Plan backups, replication and connection pooling", "Design for growth (partitioning, caching)"]
+      exercises: ["Reproduce a race condition (double booking) and fix it with locking or constraints", "Benchmark a query before and after an optimization"]
+      project: "Write a design note for scaling the database of one of your projects, with measurements"
+  devops:
+    beginner:
+      title: "{skill} basics"
+      objectives: ["Explain what {skill} is for and where it fits in delivery", "Install and use {skill} for a simple task", "Read the official getting-started guide"]
+      exercises: ["Complete the official {skill} getting-started guide", "Apply {skill} to one of your existing projects"]
+      project: "Add {skill} to one of your projects and document how to use it"
+    intermediate:
+      title: "{skill} for a real service"
+      objectives: ["Configure {skill} for a multi-component app (API, database, worker)", "Handle configuration and secrets safely", "Automate it so others can repeat it"]
+      exercises: ["Set up {skill} for an app with at least two services", "Break the setup on purpose and practise diagnosing it"]
+      project: "A reproducible setup of one of your projects using {skill}, explained in the README"
+    advanced:
+      title: "{skill} in production"
+      objectives: ["Design for reliability: health checks, rollbacks, monitoring", "Apply security best practices for {skill}", "Explain the trade-offs to an interviewer"]
+      exercises: ["Add health checks and a rollback plan", "Review the setup against the official security guidance"]
+      project: "Run a project end to end with {skill}: build, deploy, monitor, and a written postmortem of one failure"
+  data:
+    beginner:
+      title: "{skill} basics"
+      objectives: ["Explain the problems {skill} solves", "Run {skill} locally on a sample dataset or stream", "Understand its core concepts and terminology"]
+      exercises: ["Complete the official {skill} quick start", "Process a public dataset end to end"]
+      project: "A small pipeline that ingests a public dataset with {skill} and produces a report"
+    intermediate:
+      title: "Reliable pipelines with {skill}"
+      objectives: ["Handle failures, retries and idempotency", "Validate data quality", "Schedule and monitor jobs"]
+      exercises: ["Make a pipeline safe to re-run without duplicates", "Add data-quality checks that fail loudly"]
+      project: "A scheduled pipeline with {skill}, tests and monitoring"
+    advanced:
+      title: "{skill} at scale"
+      objectives: ["Reason about throughput, partitioning and ordering", "Tune performance and cost", "Design for schema changes"]
+      exercises: ["Benchmark the pipeline with ten times the data", "Change the schema without downtime"]
+      project: "Write up the design of a {skill} system for a {role} use case, with measurements"
+  ml:
+    beginner:
+      title: "{skill} fundamentals"
+      objectives: ["Load, clean and explore a dataset", "Train and evaluate a baseline model", "Explain overfitting and validation"]
+      exercises: ["Complete the official {skill} tutorials", "Train a baseline on a public dataset and report the right metrics"]
+      project: "A notebook that frames a problem, builds a baseline and explains the results honestly"
+    intermediate:
+      title: "Better models with {skill}"
+      objectives: ["Engineer features and avoid data leakage", "Tune hyperparameters with cross-validation", "Compare models with suitable metrics"]
+      exercises: ["Improve on your baseline and explain why it improved", "Find and fix a leakage bug on purpose"]
+      project: "An end-to-end {skill} project with a reproducible training script and evaluation report"
+    advanced:
+      title: "Deploying {skill} models"
+      objectives: ["Serve a model behind an API", "Monitor data drift and model quality", "Explain model limitations and risks"]
+      exercises: ["Wrap a model in an API with input validation", "Simulate drift and detect it"]
+      project: "Deploy a model built with {skill} with monitoring and a model card"
+  llm:
+    beginner:
+      title: "{skill} foundations"
+      objectives: ["Call an LLM API with structured output", "Understand tokens, context windows and costs", "Write and version prompts"]
+      exercises: ["Build a small script that extracts structured data from text and validates it", "Compare two prompts on ten examples"]
+      project: "A small tool that uses {skill} with validated structured output and tests using a fake model"
+    intermediate:
+      title: "Retrieval and evaluation with {skill}"
+      objectives: ["Build retrieval with embeddings and keyword search", "Ground answers in sources and cite them", "Evaluate quality with a labelled set"]
+      exercises: ["Build a retrieval pipeline and measure recall@5 on 20 questions", "Add defences against prompt injection in documents"]
+      project: "A question-answering app over your own documents with citations and an evaluation report"
+    advanced:
+      title: "{skill} in production"
+      objectives: ["Add timeouts, retries, fallbacks and caching", "Track latency, token usage and cost", "Keep critical decisions out of the model"]
+      exercises: ["Make the app keep working when the provider is down", "Add per-request token and latency logging"]
+      project: "Harden one of your LLM projects for production and document its failure modes"
+  general:
+    beginner:
+      title: "{skill} fundamentals"
+      objectives: ["Explain what {skill} is and why the {role} role needs it", "Learn the core concepts from official or primary sources", "Apply {skill} once in a small exercise"]
+      exercises: ["Read the official documentation or a primary source on {skill} and write a one-page summary", "Apply {skill} in a small exercise related to {related}"]
+      project: "A small project or write-up that demonstrates {skill}"
+    intermediate:
+      title: "Applying {skill} in a project"
+      objectives: ["Use {skill} in one of your existing projects", "Measure or show the result", "Be able to discuss it in an interview"]
+      exercises: ["Add {skill} to an existing project", "Write a short case study: problem, what you did, result"]
+      project: "A project section on your resume that shows {skill} with a concrete result"
+    advanced:
+      title: "Depth in {skill}"
+      objectives: ["Know the trade-offs and common pitfalls of {skill}", "Teach it to someone else", "Answer advanced interview questions about it"]
+      exercises: ["Write a blog post or internal doc about {skill}", "Practise five interview questions on {skill}"]
+      project: "A substantial contribution showing {skill}, such as an open-source pull request or a team project"
+kinds:
+  families:
+    c-family: language
+    jvm: language
+    dotnet: language
+    python-web: backend
+    js-backend: backend
+    jvm-web: backend
+    ruby-web: backend
+    php-web: backend
+    js-frontend: frontend
+    js-state: frontend
+    css-frameworks: frontend
+    mobile: frontend
+    sql-databases: database
+    nosql: database
+    caches: database
+    search-engines: database
+    containers: devops
+    orchestration: devops
+    ci-tools: devops
+    cloud: devops
+    iac: devops
+    config-management: devops
+    observability: devops
+    web-servers: devops
+    scripting: devops
+    warehouses: data
+    messaging: data
+    data-processing: data
+    workflow-orchestration: data
+    transformation: data
+    bi-tools: data
+    data-libraries: ml
+    ml-frameworks: ml
+    ml-libraries: ml
+  keys:
+    python: language
+    javascript: language
+    typescript: language
+    go: language
+    rust: language
+    ruby: language
+    php: language
+    r: language
+    sql: database
+    orm: database
+    rest-api: backend
+    graphql: backend
+    grpc: backend
+    microservices: backend
+    html: frontend
+    css: frontend
+    ci-cd: devops
+    linux: devops
+    observability: devops
+    event-streaming: data
+    etl: data
+    machine-learning: ml
+    deep-learning: ml
+    nlp: ml
+    computer-vision: ml
+    statistics: ml
+    llm: llm
+    langchain: llm
+    rag: llm
+docs:
+  python: {title: "The Python Tutorial (python.org)", url: "https://docs.python.org/3/tutorial/"}
+  java: {title: "Learn Java (dev.java)", url: "https://dev.java/learn/"}
+  javascript: {title: "JavaScript Guide (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"}
+  typescript: {title: "TypeScript documentation", url: "https://www.typescriptlang.org/docs/"}
+  go: {title: "Go documentation", url: "https://go.dev/doc/"}
+  rust: {title: "The Rust Programming Language (book)", url: "https://doc.rust-lang.org/book/"}
+  cpp: {title: "C++ reference (cppreference.com)", url: "https://en.cppreference.com/w/cpp"}
+  sql: {title: "PostgreSQL tutorial (SQL)", url: "https://www.postgresql.org/docs/current/tutorial.html"}
+  postgresql: {title: "PostgreSQL documentation", url: "https://www.postgresql.org/docs/current/"}
+  mongodb: {title: "MongoDB documentation", url: "https://www.mongodb.com/docs/"}
+  redis: {title: "Redis documentation", url: "https://redis.io/docs/latest/"}
+  docker: {title: "Docker: Get started", url: "https://docs.docker.com/get-started/"}
+  kubernetes: {title: "Kubernetes tutorials", url: "https://kubernetes.io/docs/tutorials/"}
+  aws: {title: "AWS documentation", url: "https://docs.aws.amazon.com/"}
+  azure: {title: "Azure documentation", url: "https://learn.microsoft.com/en-us/azure/"}
+  gcp: {title: "Google Cloud documentation", url: "https://cloud.google.com/docs"}
+  terraform: {title: "Terraform tutorials (HashiCorp)", url: "https://developer.hashicorp.com/terraform/tutorials"}
+  react: {title: "Learn React (react.dev)", url: "https://react.dev/learn"}
+  nextjs: {title: "Next.js documentation", url: "https://nextjs.org/docs"}
+  nodejs: {title: "Learn Node.js (nodejs.org)", url: "https://nodejs.org/en/learn"}
+  express: {title: "Express documentation", url: "https://expressjs.com/"}
+  fastapi: {title: "FastAPI tutorial", url: "https://fastapi.tiangolo.com/tutorial/"}
+  django: {title: "Django documentation", url: "https://docs.djangoproject.com/en/stable/"}
+  flask: {title: "Flask documentation", url: "https://flask.palletsprojects.com/"}
+  spring: {title: "Spring guides", url: "https://spring.io/guides"}
+  kafka: {title: "Apache Kafka documentation", url: "https://kafka.apache.org/documentation/"}
+  git: {title: "Pro Git (git-scm.com)", url: "https://git-scm.com/book/en/v2"}
+  ci-cd: {title: "GitHub Actions documentation", url: "https://docs.github.com/en/actions"}
+  github-actions: {title: "GitHub Actions documentation", url: "https://docs.github.com/en/actions"}
+  graphql: {title: "Learn GraphQL (graphql.org)", url: "https://graphql.org/learn/"}
+  pytorch: {title: "PyTorch tutorials", url: "https://pytorch.org/tutorials/"}
+  tensorflow: {title: "TensorFlow tutorials", url: "https://www.tensorflow.org/tutorials"}
+  scikit-learn: {title: "scikit-learn user guide", url: "https://scikit-learn.org/stable/user_guide.html"}
+  machine-learning: {title: "scikit-learn user guide", url: "https://scikit-learn.org/stable/user_guide.html"}
+  pandas: {title: "pandas user guide", url: "https://pandas.pydata.org/docs/user_guide/"}
+  langchain: {title: "LangChain documentation", url: "https://python.langchain.com/docs/introduction/"}
+  rest-api: {title: "HTTP (MDN)", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP"}
+  linux: {title: "Linux kernel admin guide", url: "https://www.kernel.org/doc/html/latest/admin-guide/"}

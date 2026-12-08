@@ -157,12 +157,22 @@ class RecommendationCategory(StrEnum):
 
 
 class QuestionCategory(StrEnum):
-    TECHNICAL = "technical"
     DSA = "dsa"
-    LANGUAGE = "language"
-    FRAMEWORK = "framework"
-    DATABASE = "database"
+    CPP = "cpp"
+    JAVA = "java"
+    PYTHON = "python"
+    JAVASCRIPT = "javascript"
+    REACT = "react"
+    NEXTJS = "nextjs"
+    NODEJS = "nodejs"
+    FASTAPI = "fastapi"
+    SQL = "sql"
+    DBMS = "dbms"
+    OPERATING_SYSTEMS = "operating_systems"
+    COMPUTER_NETWORKS = "computer_networks"
     SYSTEM_DESIGN = "system_design"
+    AI_ML = "ai_ml"
+    RAG_LLM = "rag_llm"
     PROJECT = "project"
     HR = "hr"
     BEHAVIORAL = "behavioral"
@@ -189,3 +199,32 @@ class SessionStatus(StrEnum):
 class DocumentType(StrEnum):
     RESUME = "resume"
     JOB_DESCRIPTION = "job_description"
+
+
+class ResponseKind(StrEnum):
+    QUESTION = "question"
+    FOLLOW_UP = "follow_up"
+
+
+class ResponseStatus(StrEnum):
+    PENDING = "pending"  # asked, not answered yet
+    EVALUATED = "evaluated"
+    EVALUATION_FAILED = "evaluation_failed"  # answer stored; evaluation can be retried
+    SKIPPED = "skipped"  # never scored
+
+
+class MilestoneLevel(StrEnum):
+    BEGINNER = "beginner"
+    INTERMEDIATE = "intermediate"
+    ADVANCED = "advanced"
+
+
+class MilestoneStatus(StrEnum):
+    OPEN = "open"
+    COMPLETED = "completed"
+
+
+class GenerationSource(StrEnum):
+    LLM = "llm"
+    TEMPLATE = "template"  # offline, deterministic (fake provider or LLM fallback)
+    USER = "user"

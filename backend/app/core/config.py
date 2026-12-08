@@ -154,6 +154,13 @@ class Settings(BaseSettings):
     # Vector similarity a resume passage needs before it earns *partial* credit for a
     # skill it doesn't name. Stricter than the retrieval floor; model-specific.
     analysis_semantic_min_similarity: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Roadmaps, interview questions and mock interviews (per user per hour).
+    roadmap_requests_per_hour: int = Field(default=30, ge=1)
+    question_generations_per_hour: int = Field(default=30, ge=1)
+    interview_sessions_per_hour: int = Field(default=20, ge=1)
+    interview_answers_per_hour: int = Field(default=200, ge=1)
+    report_generations_per_hour: int = Field(default=60, ge=1)
+    interview_answer_max_chars: int = Field(default=8000, ge=200, le=50_000)
 
     # --- Authentication ---
     # HMAC key for access JWTs and CSRF tokens. Generate with:

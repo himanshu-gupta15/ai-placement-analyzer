@@ -17,6 +17,9 @@ from fastapi import Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.interview.evaluation import AnswerEvaluator
+from app.ai.interview.generation import QuestionGenerator
+from app.ai.providers import create_answer_evaluator, create_question_generator
 from app.ai.rag.retrieval import Retriever
 from app.api.cookies import CSRF_HEADER, CookieNames
 from app.core.config import Settings
@@ -32,8 +35,12 @@ from app.services.dispatch import ProcessingDispatcher
 from app.services.email import EmailOutbox, EmailTemplates
 from app.services.files import FileLifecycle
 from app.services.health import HealthService
+from app.services.insights import InsightService
+from app.services.interviews import InterviewService
 from app.services.jobs import JobService
+from app.services.reports import ReportService
 from app.services.resumes import ResumeService
+from app.services.roadmaps import RoadmapService
 from app.services.search import SearchService
 from app.services.users import UserService
 from app.storage import FileStorage
@@ -290,6 +297,58 @@ def get_analysis_service(
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 
 
+def get_insight_service(session: DbSession) -> InsightService:
+    return InsightService(session)
+
+
+InsightServiceDep = Annotated[InsightService, Depends(get_insight_service)]
+
+
+def get_roadmap_service(
+    session: DbSession, settings: SettingsDep, limiter: RateLimiterDep
+) -> RoadmapService:
+    return RoadmapService(session=session, settings=settings, limiter=limiter)
+
+
+RoadmapServiceDep = Annotated[RoadmapService, Depends(get_roadmap_service)]
+
+
+def get_question_generator(request: Request, settings: SettingsDep) -> QuestionGenerator:
+    """One generator (and LLM HTTP client) per process; tests override this dependency."""
+    generator: QuestionGenerator | None = getattr(request.app.state, "question_generator", None)
+    if generator is None:
+        generator = create_question_generator(settings)
+        request.app.state.question_generator = generator
+    return generator
+
+
+def get_answer_evaluator(request: Request, settings: SettingsDep) -> AnswerEvaluator:
+    evaluator: AnswerEvaluator | None = getattr(request.app.state, "answer_evaluator", None)
+    if evaluator is None:
+        evaluator = create_answer_evaluator(settings)
+        request.app.state.answer_evaluator = evaluator
+    return evaluator
+
+
+def get_interview_service(
+    session: DbSession,
+    settings: SettingsDep,
+    limiter: RateLimiterDep,
+    generator: Annotated[QuestionGenerator, Depends(get_question_generator)],
+    evaluator: Annotated[AnswerEvaluator, Depends(get_answer_evaluator)],
+) -> InterviewService:
+    return InterviewService(
+        session=session,
+        settings=settings,
+        limiter=limiter,
+        generator=generator,
+        evaluator=evaluator,
+    )
+
+
+InterviewServiceDep = Annotated[InterviewService, Depends(get_interview_service)]
+
+
 def get_user_service(
     request: Request,
     session: DbSession,
@@ -333,3 +392,15 @@ def build_security_helpers(settings: Settings) -> dict[str, object]:
         # Per-process counters used only while Redis is unreachable.
         "rate_limit_fallback": LocalRateLimitStore(settings.rate_limit_local_max_keys),
     }
+
+
+def get_report_service(
+    session: DbSession,
+    settings: SettingsDep,
+    limiter: RateLimiterDep,
+    analyses: AnalysisServiceDep,
+) -> ReportService:
+    return ReportService(session=session, settings=settings, limiter=limiter, analyses=analyses)
+
+
+ReportServiceDep = Annotated[ReportService, Depends(get_report_service)]

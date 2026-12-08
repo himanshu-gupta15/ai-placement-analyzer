@@ -168,15 +168,24 @@ Index (`analysis_id`, `match_status`).
 
 **recommendations**: `id`, `analysis_id` FK CASCADE, `user_id`, `category` (`skills|experience|projects|formatting|ats|education`), `priority`, `title`, `detail`, `related_skill` (nullable).
 
-### Interviews
+### Interviews and roadmaps
 
-**interview_questions**: `id`, `user_id` FK CASCADE, `analysis_id` FK SET NULL, `job_description_id` FK SET NULL, `category` (`technical|dsa|language|framework|database|system_design|project|hr|behavioral`), `difficulty` (`easy|medium|hard`), `topic`, `question`, `rationale`, `key_concepts` (text[]), `sample_answer` (nullable), `is_saved`, `is_completed`, `generation_batch_id`.
-Index (`user_id`, `category`, `difficulty`). Unique (`user_id`, `analysis_id`, `md5(question)`) prevents duplicates across "generate more".
+Details and design decisions: [ADVANCED_AI_FEATURES.md](ADVANCED_AI_FEATURES.md).
 
-**interview_sessions**: `id`, `user_id` FK CASCADE, `analysis_id` FK SET NULL, `mode` (`technical|hr|mixed`), `status` (`active|completed|abandoned`), `max_questions`, `current_index`, `summary` (JSONB: final scores and feedback), `completed_at`.
+**interview_questions**: `id`, `user_id` FK CASCADE, `analysis_id` FK SET NULL, `job_description_id` FK SET NULL, `category` (19 values: `dsa|cpp|java|python|javascript|react|nextjs|nodejs|fastapi|sql|dbms|operating_systems|computer_networks|system_design|ai_ml|rag_llm|project|hr|behavioral`), `difficulty` (`easy|medium|hard`), `topic`, `question`, `question_hash` (SHA-256 of the normalized text), `rationale` (why it is asked), `key_concepts` (text[]), `sample_answer` (nullable; always null for personal categories), `follow_up_questions` (text[]), `source` (`llm|template|user`), `is_saved`, `is_completed`, `generation_batch_id`.
+Unique (`user_id`, `analysis_id`, `question_hash`) prevents duplicates across "generate more", case/punctuation differences included.
 
-**interview_responses**: `id`, `session_id` FK CASCADE, `user_id`, `question_id` FK SET NULL, `question_text` (snapshot), `order_index`, `answer_text`, `technical_score`, `communication_score`, `feedback`, `strengths` (text[]), `improvements` (text[]).
-Unique (`session_id`, `order_index`).
+**interview_sessions**: `id`, `user_id` FK CASCADE, `analysis_id` / `job_description_id` FK SET NULL, `mode` (`technical|hr|mixed`), `status` (`active|completed|abandoned`), `target_role`, `category` (null = mixed), `difficulty`, `duration_minutes` (5–120), `max_questions`, `max_follow_ups` (0–10), `question_plan` (JSONB list of question ids), `current_index`, `summary` (JSONB, deterministic aggregate), `completed_at`.
+
+**interview_responses**: one row per asked question or follow-up: `session_id` FK CASCADE, `user_id`, `question_id` FK SET NULL, `question_text` (snapshot), `order_index`, `kind` (`question|follow_up`), `parent_response_id`, `status` (`pending|evaluated|evaluation_failed|skipped`), category/difficulty/topic/`expected_concepts` snapshot, `answer_text`, `criterion_scores` (JSONB, 0–10 each), `overall_score`, `feedback`, `strengths`, `weaknesses`, `missing_concepts`, `improvements`, `example_answer`, `evaluation_source`, `evaluation_flags`, `evaluation_attempts`, `answered_at`, `evaluated_at`.
+- Unique (`session_id`, `order_index`).
+- CHECK: a score exists only when `status = 'evaluated'`; an answer exists unless the row is `pending` or `skipped`. Unanswered questions cannot be scored, at the database level.
+
+**roadmaps**: `id`, `user_id` FK CASCADE, `analysis_id` FK SET NULL (unique per user: one roadmap per analysis), `title`, `target_role`, `candidate_level`, `summary` (JSONB: catalog version, note).
+
+**roadmap_milestones**: composite FK (`roadmap_id`, `user_id`) CASCADE, `skill`, `skill_key`, `level` (`beginner|intermediate|advanced`), `priority`, `order_index`, `title`, `title_key` (normalized), `objectives`, `current_evidence`, `reason`, `exercises`, `project`, `estimated_hours` (1–500), `resources` (JSONB), `status` (`open|completed`), `completed_at`, `notes`, `source`.
+- Unique (`roadmap_id`, `level`, `title_key`): no duplicate milestones.
+- CHECK: `completed_at` is set exactly when `status = 'completed'`.
 
 ### RAG and audit
 
@@ -242,14 +251,25 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | POST | /analyses/{id}/rerun | A fresh analysis of the same documents |
 | GET | /analyses/compare?ids= | 2 to 5 completed analyses side by side |
 | DELETE | /analyses/{id} | 409 while processing |
-| GET | /analyses/{id}/report | `format=md\|json` (Phase 6); PDF in Phase 7 |
-| GET | /dashboard/summary | Counts, average score, recent analyses, and activity, all computed from real rows |
-| POST | /interviews/generate | `{analysis_id, categories[], difficulty?, count}`; synchronous with a timeout, or 202 if large |
-| GET | /interviews/questions | Filter by category, difficulty, saved, completed |
-| PATCH | /interviews/questions/{id} | `is_saved`, `is_completed` |
-| POST | /interviews/sessions | Starts a session and returns the first question |
-| POST | /interviews/sessions/{id}/answer | Evaluates the answer and returns feedback plus the next question, or the final summary |
-| GET | /interviews/sessions/{id} | |
+| GET | /analyses/{id}/report | `format=md\|json\|pdf`; PDF includes gaps, roadmap and practice questions |
+| GET | /analyses/{id}/skill-gaps | Gaps grouped by type with job evidence, current resume evidence, official-doc resources, project ideas and estimated hours |
+| GET | /analyses/{id}/skill-gaps/report | Skill-gap PDF |
+| POST | /roadmaps | `{analysis_id, title?}`; 201, or 200 with the existing roadmap for that analysis |
+| GET | /roadmaps · /roadmaps/{id} | With per-level progress and remaining estimated hours |
+| POST | /roadmaps/{id}/milestones | Add your own; 409 `DUPLICATE_MILESTONE` |
+| PATCH / DELETE | /roadmaps/{id}/milestones/{mid} | Complete, reopen, rename, notes, hours |
+| GET / DELETE | /roadmaps/{id}/report · /roadmaps/{id} | PDF · delete |
+| GET | /interviews/categories | The 19 categories |
+| POST | /interviews/questions/generate | `{analysis_id, categories?, difficulty?, count}`; 201 with `created`, `sources`, `degraded` |
+| GET | /interviews/questions | Filter by analysis, categories, difficulty, saved, completed, text; paginated with counts |
+| PATCH / DELETE | /interviews/questions/{id} | `is_saved`, `is_completed` · remove |
+| POST | /interviews/sessions | `{analysis_id?, target_role?, category?, difficulty, duration_minutes}`; first question |
+| GET | /interviews/sessions · /sessions/{id} | History (filter by status, category) · current question, answers, feedback, summary |
+| POST | /interviews/sessions/{id}/responses/{rid}/answer · /skip · /retry-evaluation | One question at a time; 409 on any out-of-order transition |
+| POST | /interviews/sessions/{id}/finish | Ends now; unanswered questions are not scored |
+| GET | /interviews/sessions/compare?ids= · /interviews/analytics | 2–5 completed sessions · progress over time |
+| GET / DELETE | /interviews/sessions/{id}/report · /interviews/sessions/{id} | PDF · delete |
+| GET | /dashboard/summary | Counts, average score, recent analyses, and activity, all computed from real rows (Phase 8) |
 | GET | /health/live · /health/ready | `ready` checks the DB, Redis, and the pgvector extension |
 
 Full auth contract (cookies, CSRF header, error codes, frontend refresh flow): [AUTH.md](AUTH.md).
@@ -374,6 +394,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
   - uploads: 30/h per user; job descriptions: 60/h; processing retries: 30/h; downloads: 300/h
   - request bodies are capped at `UPLOAD_MAX_BYTES` + 256 KB before parsing (413)
   - analysis creation and retries: `ANALYSIS_REQUESTS_PER_HOUR` (30/h) per user
+  - roadmaps 30/h, question generation 30/h, interview sessions 20/h, answers 200/h, PDF reports 60/h per user
 - **Enumeration resistance:** register, forgot-password, login errors and lockout look the same whether or not an account exists, and unknown-email logins verify against a dummy hash.
 - **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `frame-ancestors`) are set in Next.js middleware and FastAPI.
 - **XSS:** React escaping; LLM and document text is never rendered as HTML (plain text only, no `dangerouslySetInnerHTML`).
@@ -407,7 +428,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 | 4 ✅ | Upload validation, storage, PDF/DOCX extraction, normalization, sectionizer, structured extraction with evidence verification, background processing, resume and JD services and endpoints | Fixture-driven extraction, processing-reliability and file-lifecycle tests; Docker end-to-end |
 | 5 ✅ | Embedding providers (OpenAI, Gemini, Hugging Face, offline), section-aware chunking, background indexing, hybrid pgvector + full-text retrieval, search/evidence/reindex API, eval dataset | Retrieval, isolation, failure-mode and eval (Recall@K, Precision@K, MRR) tests; Docker end-to-end |
 | 6 ✅ | Taxonomy, deterministic scoring engine, LangGraph analysis with Postgres checkpoints, ARQ worker and recovery, analyses endpoints (history, compare, rerun, retry, delete, report) | Matching, scoring and narrative unit tests; API, isolation, idempotency, injection, checkpoint-resume and recovery integration tests |
-| 7 | Skill gaps and roadmap, recommendations, question generator, mock-interview graph, PDF report | Feature tests |
+| 7 ✅ | Skill-gap report, learning roadmaps, question library (19 categories), mock interviews with per-criterion feedback, interview analytics, PDF reports | AI unit tests with scripted LLMs; API, transition, concurrency, outage, injection, isolation and PDF integration tests |
 | 8 | Frontend: design system, all pages wired to real APIs | Vitest suite plus manual run |
 | 9 | Hardening: edge-case sweep, security review, responsive check, cleanup | Full test run |
 | 10 | Production Dockerfiles, compose profiles, CI workflow, DEPLOYMENT.md | CI green, `docker compose up` |

@@ -1,4 +1,4 @@
-"""Analyses: create, history, detail, compare, rerun, retry, delete, report download."""
+"""Analyses: create, history, detail, compare, rerun, retry, delete, skill gaps, reports."""
 
 from __future__ import annotations
 
@@ -14,7 +14,13 @@ from app.api.analysis_presenters import (
     report_json,
     report_markdown,
 )
-from app.api.deps import AnalysisServiceDep, VerifiedAuthDep
+from app.api.deps import (
+    AnalysisServiceDep,
+    InsightServiceDep,
+    ReportServiceDep,
+    VerifiedAuthDep,
+)
+from app.api.insight_presenters import skill_gap_response
 from app.api.presenters import file_response
 from app.models.enums import AnalysisStatus
 from app.repositories.analyses import AnalysisFilters
@@ -25,6 +31,7 @@ from app.schemas.analyses import (
     CreateAnalysisRequest,
 )
 from app.schemas.common import Page
+from app.schemas.roadmaps import SkillGapReportResponse
 from app.services.resumes import DownloadableFile
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -152,14 +159,18 @@ async def delete_analysis(
 @router.get(
     "/{analysis_id}/report",
     response_class=Response,
-    summary="Download the analysis report (Markdown or JSON)",
+    summary="Download the analysis report (Markdown, JSON or PDF)",
+    responses={200: {"content": {"application/pdf": {}, "text/markdown": {}}}},
 )
 async def download_report(
     analysis_id: uuid.UUID,
     auth: VerifiedAuthDep,
     service: AnalysisServiceDep,
-    format: Literal["md", "json"] = "md",
+    reports: ReportServiceDep,
+    format: Literal["md", "json", "pdf"] = "md",
 ) -> Response:
+    if format == "pdf":
+        return file_response(await reports.analysis(user_id=auth.user.id, analysis_id=analysis_id))
     detail = await service.detail(user_id=auth.user.id, analysis_id=analysis_id)
     service.require_completed(detail.analysis)
     name = f"analysis-{analysis_id}"
@@ -170,3 +181,26 @@ async def download_report(
             report_markdown(detail), f"{name}.md", "text/markdown; charset=utf-8"
         )
     return file_response(file)
+
+
+@router.get(
+    "/{analysis_id}/skill-gaps",
+    response_model=SkillGapReportResponse,
+    summary="Skill-gap report: what to learn, why, how and for how long",
+)
+async def skill_gaps(
+    analysis_id: uuid.UUID, auth: VerifiedAuthDep, insights: InsightServiceDep
+) -> SkillGapReportResponse:
+    return skill_gap_response(await insights.skill_gap_report(auth.user.id, analysis_id))
+
+
+@router.get(
+    "/{analysis_id}/skill-gaps/report",
+    response_class=Response,
+    summary="Download the skill-gap report as a PDF",
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def skill_gaps_report(
+    analysis_id: uuid.UUID, auth: VerifiedAuthDep, reports: ReportServiceDep
+) -> Response:
+    return file_response(await reports.skill_gaps(user_id=auth.user.id, analysis_id=analysis_id))

@@ -22,7 +22,7 @@ async def test_head_migration_creates_every_model_table(engine: AsyncEngine) -> 
     tables = await _table_names(engine)
     assert set(Base.metadata.tables) <= tables
     assert "alembic_version" in tables
-    assert len(Base.metadata.tables) == 20
+    assert len(Base.metadata.tables) == 22  # + roadmaps, roadmap_milestones (0006)
 
 
 async def test_extensions_and_vector_index_for_configured_dim(
@@ -81,3 +81,53 @@ async def test_analysis_workflow_migration_objects(engine: AsyncEngine) -> None:
             )
         ).scalar_one()
         assert "WHERE" in indexdef and "pending" in indexdef
+
+
+async def test_every_model_check_constraint_exists_by_name(engine: AsyncEngine) -> None:
+    """`alembic check` ignores CHECK constraints, so compare names against the catalog."""
+    from sqlalchemy import CheckConstraint
+    from sqlalchemy.sql.elements import conv
+
+    expected: set[tuple[str, str]] = set()
+    for table in Base.metadata.sorted_tables:
+        for constraint in table.constraints:
+            if isinstance(constraint, CheckConstraint) and constraint.name:
+                name = str(constraint.name)
+                if not isinstance(constraint.name, conv) and not name.startswith("ck_"):
+                    name = f"ck_{table.name}_{name}"
+                expected.add((table.name, name))
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT rel.relname, con.conname FROM pg_constraint con "
+                "JOIN pg_class rel ON rel.oid = con.conrelid "
+                "JOIN pg_namespace ns ON ns.oid = rel.relnamespace "
+                "WHERE con.contype = 'c' AND ns.nspname = 'public'"
+            )
+        )
+        actual = {(r[0], r[1]) for r in rows}
+    assert expected - actual == set()
+    assert {n for _, n in actual if n.startswith("ck_ck_")} == set()
+
+
+async def test_advanced_ai_migration_objects(engine: AsyncEngine) -> None:
+    async with engine.connect() as conn:
+        tables = set(
+            (
+                await conn.execute(
+                    text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+                )
+            ).scalars()
+        )
+        assert {"roadmaps", "roadmap_milestones"} <= tables
+        check = (
+            await conn.execute(
+                text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    "WHERE conname = 'ck_interview_questions_question_category'"
+                )
+            )
+        ).scalar_one()
+        for category in ("rag_llm", "operating_systems", "behavioral", "nextjs"):
+            assert category in check
+        assert "'technical'" not in check

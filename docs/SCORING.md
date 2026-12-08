@@ -1,6 +1,6 @@
 # Scoring methodology
 
-**Versions:** scoring `s1.0.0` and taxonomy `t1.0.0`.
+**Versions:** scoring `s1.0.0` and taxonomy `t1.1.0`.
 
 **Code:**
 - [`app/ai/scoring/engine.py`](../backend/app/ai/scoring/engine.py)
@@ -24,7 +24,7 @@ The overall score is **an estimate of keyword and evidence alignment between one
 
 ### Taxonomy
 
-The taxonomy has 113 skills. Each entry has:
+The taxonomy has 115 skills. Each entry has:
 - a canonical **key** and display **name**;
 - **aliases**, matched as whole terms (`postgres` → PostgreSQL, `k8s` → Kubernetes);
 - a **family**, whose siblings are partial substitutes (PostgreSQL ~ MySQL);

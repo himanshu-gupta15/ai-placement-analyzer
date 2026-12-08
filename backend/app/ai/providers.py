@@ -6,6 +6,8 @@ from langchain_core.language_models import BaseChatModel
 
 from app.ai.extraction import LangChainExtractor, StructuredExtractor
 from app.ai.heuristic import HeuristicExtractor
+from app.ai.interview.evaluation import AnswerEvaluator
+from app.ai.interview.generation import QuestionGenerator
 from app.core.config import LLMProvider, Settings
 
 
@@ -44,4 +46,26 @@ def create_extractor(settings: Settings) -> StructuredExtractor:
         model_name=settings.llm_model,
         # Overall cap per call, above the client's own per-request timeout and retries.
         timeout_s=settings.llm_timeout_s * (settings.llm_max_retries + 1) + 10,
+    )
+
+
+def _llm_or_none(settings: Settings) -> BaseChatModel | None:
+    return None if settings.llm_provider is LLMProvider.FAKE else create_chat_model(settings)
+
+
+def _call_timeout(settings: Settings) -> float:
+    return settings.llm_timeout_s * (settings.llm_max_retries + 1) + 10
+
+
+def create_question_generator(settings: Settings) -> QuestionGenerator:
+    """LLM-backed generator; the offline bank fills in (offline provider or LLM failure)."""
+    return QuestionGenerator(
+        _llm_or_none(settings), model_name=settings.llm_model, timeout_s=_call_timeout(settings)
+    )
+
+
+def create_answer_evaluator(settings: Settings) -> AnswerEvaluator:
+    """LLM evaluator; with the offline provider, the heuristic evaluator."""
+    return AnswerEvaluator(
+        _llm_or_none(settings), model_name=settings.llm_model, timeout_s=_call_timeout(settings)
     )

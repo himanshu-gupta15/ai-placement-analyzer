@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 6 of 10 (deterministic scoring and the LangGraph analysis workflow) is complete. Interviews, reports and the frontend come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md).
+**Status:** Phase 7 of 10 (skill gaps, learning roadmaps, interview practice and PDF reports) is complete. The frontend and deployment come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md). Roadmaps, questions, mock interviews and reports: [docs/ADVANCED_AI_FEATURES.md](docs/ADVANCED_AI_FEATURES.md).
 
 ## Architecture at a glance
 
@@ -93,6 +93,21 @@ curl -b jar.txt -OJ "localhost:8000/api/v1/analyses/<analysis_id>/report?format=
 
 The worker runs the analysis (LangGraph, with checkpoints in the `langgraph` schema). With `LLM_PROVIDER=fake`, the explanations use the deterministic template. The score never depends on the LLM.
 
+### Roadmaps and interview practice in development
+
+```bash
+curl -b jar.txt localhost:8000/api/v1/analyses/<analysis_id>/skill-gaps
+curl -b jar.txt -H "X-CSRF-Token: <csrf>" -H "Content-Type: application/json" \
+     -d '{"analysis_id":"<analysis_id>"}' localhost:8000/api/v1/roadmaps                       # 201
+curl -b jar.txt -H "X-CSRF-Token: <csrf>" -H "Content-Type: application/json" \
+     -d '{"analysis_id":"<analysis_id>","count":10}' localhost:8000/api/v1/interviews/questions/generate
+curl -b jar.txt -H "X-CSRF-Token: <csrf>" -H "Content-Type: application/json" \
+     -d '{"analysis_id":"<analysis_id>","duration_minutes":30}' localhost:8000/api/v1/interviews/sessions
+curl -b jar.txt -OJ "localhost:8000/api/v1/analyses/<analysis_id>/report?format=pdf"
+```
+
+With `LLM_PROVIDER=fake`, questions come from the curated offline bank (`source: "template"`) and answers are scored by an offline heuristic whose feedback says so. Feedback is always an estimate, never a hiring prediction.
+
 ## Database
 
 - **Engine:** PostgreSQL 16 with the `vector` (pgvector) and `citext` extensions, both created by the first migration.
@@ -106,7 +121,7 @@ The worker runs the analysis (LangGraph, with checkpoints in the `langgraph` sch
   uv run alembic downgrade -1                                 # roll back one revision
   ```
   In Docker, the `migrate` service runs `alembic upgrade head`, and the backend and worker start only after it succeeds. `/api/v1/health/ready` reports `schema: outdated` if the database is behind the code.
-- **Schema:** 20 tables; see [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-database-schema).
+- **Schema:** 22 tables; see [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md#5-database-schema).
 
 ## Background jobs (Redis + ARQ)
 

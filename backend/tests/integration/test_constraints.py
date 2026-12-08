@@ -443,7 +443,7 @@ async def test_duplicate_question_rejected_even_without_analysis(session: AsyncS
         return InterviewQuestion(
             user_id=user.id,
             analysis_id=None,
-            category=QuestionCategory.DATABASE,
+            category=QuestionCategory.DBMS,
             difficulty=Difficulty.EASY,
             topic="Indexes",
             question="What is a B-tree index?",

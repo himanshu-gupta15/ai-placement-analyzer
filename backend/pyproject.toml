@@ -66,6 +66,10 @@ filterwarnings = [
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.format]
+# Applied migrations stay byte-for-byte as generated; never reformat them.
+exclude = ["migrations/versions/20261208_0001_initial_schema.py"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF"]
 ignore = ["S101", "B008"]

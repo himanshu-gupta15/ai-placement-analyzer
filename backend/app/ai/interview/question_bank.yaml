@@ -1,0 +1,488 @@
+# Offline interview question bank (used with the offline LLM provider, and as the
+# fallback when the LLM is unavailable). Questions are selected for a candidate from
+# the job's requirements and the resume's skills and projects; placeholders are
+# filled from that context:
+#   {project}  a project or role named on the resume     {role}     the target role
+#   {company}  the company (or "this company")            {skill}    a skill relevant to the job
+#   {project_tech} technologies of that project
+# Bump `version` when entries change.
+version: "qb1.0.0"
+questions:
+  dsa:
+    - difficulty: easy
+      topic: Hashing
+      question: "Given an array of integers and a target, return the indices of two numbers that add up to the target. What is the time and space complexity of your approach?"
+      concepts: [hash map, single pass, O(n) time, O(n) space, brute force O(n^2)]
+      follow_ups: ["How would you solve it with O(1) extra space if the array were sorted?", "What changes if there can be several valid pairs?"]
+      sample_answer: "Iterate once, storing each value's index in a hash map; for each element check whether target minus the element is already in the map. That is O(n) time and O(n) space, versus O(n^2) for checking every pair. If the array is sorted, two pointers from both ends give O(1) extra space."
+    - difficulty: medium
+      topic: Sliding window
+      question: "Find the length of the longest substring without repeating characters. Walk through your approach on 'abcabcbb'."
+      concepts: [sliding window, two pointers, hash map of last index, O(n)]
+      follow_ups: ["How would you return the substring itself?", "How does the solution change for at most k distinct characters?"]
+      sample_answer: "Keep a window [left, right] and a map of each character's last index. When the right character was seen inside the window, move left to one past its last index. Track the maximum window length. Each index moves forward only, so it is O(n)."
+    - difficulty: medium
+      topic: Graphs
+      question: "How would you detect a cycle in a directed graph, for example a set of course prerequisites?"
+      concepts: [DFS with recursion stack, three-colour marking, topological sort, Kahn's algorithm, in-degree]
+      follow_ups: ["How would you return a valid order of courses?", "What is the complexity in terms of V and E?"]
+      sample_answer: "Run DFS keeping three states per node: unvisited, in the current path, done. Reaching a node that is in the current path means a cycle. Alternatively, Kahn's algorithm repeatedly removes nodes with in-degree zero; if not all nodes are removed, there is a cycle. Both are O(V + E)."
+    - difficulty: hard
+      topic: Dynamic programming
+      question: "Explain how you would compute the minimum number of edits (insert, delete, replace) to turn one string into another, and how to reduce its memory use."
+      concepts: [edit distance, DP table, recurrence, O(mn) time, rolling array O(min(m, n)) space]
+      follow_ups: ["How would you reconstruct the actual edits?", "Where is this used in practice?"]
+      sample_answer: "dp[i][j] is the distance between the first i and j characters. If characters match, dp[i][j] = dp[i-1][j-1]; otherwise 1 + min of insert, delete and replace neighbours. That is O(mn) time; keeping only the previous row reduces space to O(min(m, n))."
+  cpp:
+    - difficulty: easy
+      topic: References and pointers
+      question: "What is the difference between a pointer and a reference in C++, and when would you use each?"
+      concepts: [nullability, reseating, references must be initialised, pass by reference, const reference]
+      follow_ups: ["Why pass large objects by const reference?", "What is a dangling reference?"]
+      sample_answer: "A pointer holds an address, can be null and can be re-pointed; a reference is an alias that must be bound at initialisation and cannot be reseated. Use const references for read-only parameters to avoid copies, and pointers when 'no object' is a valid state or ownership is involved."
+    - difficulty: medium
+      topic: Memory management
+      question: "Explain RAII and how std::unique_ptr and std::shared_ptr help manage memory."
+      concepts: [RAII, destructor, unique ownership, move semantics, reference counting, weak_ptr cycles]
+      follow_ups: ["How can shared_ptr leak memory?", "Why prefer make_unique over new?"]
+      sample_answer: "RAII ties a resource's lifetime to an object: acquire in the constructor, release in the destructor, so cleanup happens even with exceptions. unique_ptr has a single owner and is movable but not copyable; shared_ptr counts references and frees when the last owner goes. Cycles of shared_ptr never reach zero; break them with weak_ptr."
+    - difficulty: medium
+      topic: Polymorphism
+      question: "How do virtual functions work in C++, and why should a base class have a virtual destructor?"
+      concepts: [vtable, dynamic dispatch, override, virtual destructor, object slicing]
+      follow_ups: ["What is object slicing?", "What does the final keyword do?"]
+      sample_answer: "A class with virtual functions has a vtable; each object stores a pointer to it, and calls through a base pointer dispatch at runtime. Deleting a derived object through a base pointer without a virtual destructor only runs the base destructor, which is undefined behaviour and leaks resources."
+    - difficulty: hard
+      topic: Move semantics
+      question: "What problem do move semantics solve, and what is the difference between an lvalue and an rvalue reference?"
+      concepts: [rvalue reference, std::move, move constructor, copy elision, rule of five]
+      follow_ups: ["What state should a moved-from object be in?", "When does the compiler not generate a move constructor?"]
+      sample_answer: "Move semantics let an object take over another's resources instead of copying them, which matters for large buffers. An rvalue reference (T&&) binds to temporaries; std::move casts an lvalue to an rvalue so a move constructor can be chosen. A moved-from object must stay valid but unspecified."
+  java:
+    - difficulty: easy
+      topic: Collections
+      question: "How does a HashMap work internally in Java, and what happens on a hash collision?"
+      concepts: [hashCode, equals, buckets, load factor, resizing, treeification]
+      follow_ups: ["Why must equals and hashCode be consistent?", "When would you use ConcurrentHashMap?"]
+      sample_answer: "Keys are placed in buckets by hashCode; collisions are stored in the same bucket as a linked list, which becomes a balanced tree beyond a threshold. When size exceeds capacity times the load factor (0.75), the table doubles and entries are rehashed. equals decides key identity within a bucket."
+    - difficulty: medium
+      topic: Concurrency
+      question: "What is the difference between synchronized, volatile and the classes in java.util.concurrent?"
+      concepts: [mutual exclusion, visibility, happens-before, atomic classes, executors, locks]
+      follow_ups: ["What is a race condition you have seen or could imagine?", "Why is double-checked locking tricky?"]
+      sample_answer: "synchronized gives mutual exclusion and visibility for a block; volatile only guarantees visibility and ordering of a single variable, not atomic compound actions. java.util.concurrent offers higher-level tools: atomic classes, explicit locks, concurrent collections and executors for thread pools."
+    - difficulty: medium
+      topic: JVM
+      question: "Explain how garbage collection works in the JVM at a high level."
+      concepts: [heap generations, young and old generation, mark and sweep, stop-the-world, G1]
+      follow_ups: ["What causes a memory leak in a garbage-collected language?", "How would you investigate long GC pauses?"]
+      sample_answer: "Most objects die young, so the heap is split into a young generation, collected often and cheaply, and an old generation for long-lived objects. Collectors mark reachable objects from GC roots and reclaim the rest. G1 splits the heap into regions to keep pauses predictable. Leaks happen when unused objects stay reachable, for example in static caches."
+    - difficulty: hard
+      topic: Spring
+      question: "How does dependency injection work in Spring, and what are the trade-offs of constructor injection versus field injection?"
+      concepts: [IoC container, beans, constructor injection, testability, circular dependencies, scopes]
+      follow_ups: ["How does Spring handle transactions with @Transactional?", "What is a bean scope?"]
+      sample_answer: "The container creates beans and wires their dependencies, so classes don't construct their collaborators. Constructor injection makes dependencies explicit, allows final fields and makes testing without the container easy; field injection hides dependencies and needs reflection. Circular dependencies fail fast with constructor injection, which is usually a design smell anyway."
+  python:
+    - difficulty: easy
+      topic: Data types
+      question: "What is the difference between a list and a tuple in Python, and when does mutability matter?"
+      concepts: [mutability, hashability, dictionary keys, default argument pitfall, memory]
+      follow_ups: ["Why is a mutable default argument a bug?", "Can a tuple contain a list?"]
+      sample_answer: "Lists are mutable, tuples are immutable. Immutable tuples of hashable items can be dictionary keys or set members. Mutability matters for shared references: a mutable default argument is created once and shared between calls, so use None and create the list inside the function."
+    - difficulty: medium
+      topic: Generators
+      question: "Explain generators and the yield keyword. When would you use one instead of building a list?"
+      concepts: [lazy evaluation, iterator protocol, memory efficiency, yield from, pipelines]
+      follow_ups: ["What happens if you iterate a generator twice?", "How do async generators differ?"]
+      sample_answer: "A generator function returns an iterator that produces values lazily; execution pauses at each yield. It uses constant memory, so it suits large files or streams and processing pipelines. A generator is exhausted after one pass."
+    - difficulty: medium
+      topic: Concurrency
+      question: "How does the GIL affect concurrency in Python, and how do you choose between threads, processes and asyncio?"
+      concepts: [GIL, CPU-bound vs I/O-bound, multiprocessing, asyncio event loop, thread pool]
+      follow_ups: ["How would you run a blocking call inside async code?", "What did you use in {project}?"]
+      sample_answer: "The GIL lets only one thread execute Python bytecode at a time, so threads help I/O-bound work but not CPU-bound work. For CPU-bound work use multiple processes; for many concurrent I/O operations asyncio is efficient. Blocking calls inside async code should run in a thread pool executor."
+    - difficulty: hard
+      topic: Internals
+      question: "How do decorators work, and how would you write one that retries a function with exponential backoff?"
+      concepts: [higher-order functions, closures, functools.wraps, "*args and **kwargs", backoff, exceptions to retry]
+      follow_ups: ["How would you make it work for async functions?", "Which errors should not be retried?"]
+      sample_answer: "A decorator takes a function and returns a wrapper. A retry decorator loops up to N attempts, calling the function, catching only transient exceptions, and sleeping base * 2^attempt (with jitter) between attempts, then re-raises. functools.wraps preserves the original name and docstring."
+  javascript:
+    - difficulty: easy
+      topic: Scope
+      question: "What is the difference between var, let and const in JavaScript?"
+      concepts: [function scope, block scope, hoisting, temporal dead zone, reassignment vs mutation]
+      follow_ups: ["Does const make an object immutable?", "What is the classic var-in-a-loop closure bug?"]
+      sample_answer: "var is function-scoped and hoisted as undefined; let and const are block-scoped and in the temporal dead zone until declared. const prevents reassignment of the binding but not mutation of the object it refers to."
+    - difficulty: medium
+      topic: Event loop
+      question: "Explain the JavaScript event loop, and the difference between microtasks and macrotasks."
+      concepts: [call stack, task queue, microtask queue, promises, setTimeout, non-blocking I/O]
+      follow_ups: ["In what order do a resolved promise callback and setTimeout(fn, 0) run?", "How can a long synchronous loop affect a UI?"]
+      sample_answer: "JavaScript runs one call stack. When it is empty, the event loop first drains the microtask queue (promise callbacks), then takes the next macrotask (timers, I/O). So a resolved promise's then-callback runs before setTimeout(fn, 0). Long synchronous work blocks everything, including rendering."
+    - difficulty: medium
+      topic: Closures
+      question: "What is a closure? Give a practical example of where you have used one."
+      concepts: [lexical scope, function factories, private state, memory retention, event handlers]
+      follow_ups: ["Can closures cause memory leaks?", "How do closures relate to React hooks?"]
+      sample_answer: "A closure is a function together with the variables from the scope it was created in. Examples: a counter factory with private state, debounce functions, and event handlers that remember an ID. They keep referenced variables alive, so large captured objects can leak memory."
+    - difficulty: hard
+      topic: Async patterns
+      question: "How would you run several API calls concurrently, limit concurrency to 3, and handle individual failures?"
+      concepts: [Promise.all, Promise.allSettled, concurrency limit, async/await, error handling, AbortController]
+      follow_ups: ["How would you add a timeout per request?", "When is Promise.all the wrong choice?"]
+      sample_answer: "Promise.all rejects on the first failure; Promise.allSettled returns every outcome. To cap concurrency, keep a pool of 3 workers that pull from a shared queue of tasks, each awaiting one request at a time. Timeouts can use AbortController with setTimeout."
+  react:
+    - difficulty: easy
+      topic: State
+      question: "What is the difference between props and state in React?"
+      concepts: [one-way data flow, re-rendering, lifting state up, controlled components]
+      follow_ups: ["When would you lift state up?", "Why should state not be mutated directly?"]
+      sample_answer: "Props are inputs passed from a parent and read-only in the child; state is owned by a component and changes over time, triggering a re-render. Shared state is lifted to the nearest common parent. State must be replaced, not mutated, so React can detect the change."
+    - difficulty: medium
+      topic: Hooks
+      question: "How does useEffect work, and what are common mistakes with its dependency array?"
+      concepts: [side effects, dependency array, cleanup function, stale closures, infinite loops]
+      follow_ups: ["When would you use useLayoutEffect?", "How do you cancel a fetch when the component unmounts?"]
+      sample_answer: "useEffect runs after render when its dependencies change; the returned function cleans up before the next run or on unmount. Missing dependencies cause stale values; objects created during render as dependencies cause effects to run every time. Fetches can be cancelled with AbortController in the cleanup."
+    - difficulty: medium
+      topic: Performance
+      question: "How would you find and fix unnecessary re-renders in a React application?"
+      concepts: [React DevTools profiler, React.memo, useMemo, useCallback, key prop, state colocation]
+      follow_ups: ["When is memoisation not worth it?", "Why do list keys matter?"]
+      sample_answer: "Profile first with React DevTools. Then move state closer to where it is used, memoise expensive children with React.memo and stable props via useCallback/useMemo, and use stable keys in lists. Memoisation has a cost, so apply it where the profiler shows a problem."
+    - difficulty: hard
+      topic: Architecture
+      question: "How would you manage server data (fetching, caching, refetching) in a React app, and how is it different from UI state?"
+      concepts: [server state vs client state, caching, stale-while-revalidate, TanStack Query, optimistic updates, error states]
+      follow_ups: ["How would you implement an optimistic update?", "How do you avoid request waterfalls?"]
+      sample_answer: "Server state is a cache of data owned by the backend; it can be stale and needs refetching, deduplication and invalidation, which libraries like TanStack Query handle. UI state (open dialogs, form inputs) stays in components. Optimistic updates change the cache immediately and roll back on error."
+  nextjs:
+    - difficulty: easy
+      topic: Rendering
+      question: "What are the differences between server-side rendering, static generation and client-side rendering in Next.js?"
+      concepts: [SSR, SSG, ISR, CSR, SEO, time to first byte]
+      follow_ups: ["When would you choose static generation?", "What is incremental static regeneration?"]
+      sample_answer: "SSR renders HTML per request, good for personalised or frequently changing pages. SSG renders at build time and serves from a CDN, fastest for stable content; ISR regenerates static pages in the background. CSR renders in the browser after loading JavaScript, which suits highly interactive views behind login."
+    - difficulty: medium
+      topic: App Router
+      question: "Explain Server Components and Client Components in the Next.js App Router. How do you decide where the 'use client' boundary goes?"
+      concepts: [React Server Components, bundle size, interactivity, 'use client', data fetching on the server, serialisable props]
+      follow_ups: ["Can a Server Component import a Client Component and vice versa?", "Where do secrets stay safe?"]
+      sample_answer: "Server Components render on the server, can fetch data and use secrets, and send no JavaScript to the browser. Client Components are needed for state, effects and event handlers. Put 'use client' as low in the tree as possible so most of the page stays on the server; props crossing the boundary must be serialisable."
+    - difficulty: medium
+      topic: Data and caching
+      question: "How does caching work for data fetching in the Next.js App Router, and how do you revalidate data after a mutation?"
+      concepts: [fetch cache, revalidate, revalidatePath, revalidateTag, dynamic rendering, route handlers]
+      follow_ups: ["How do you opt a route out of caching?", "What are Server Actions?"]
+      sample_answer: "Fetches on the server can be cached and given a revalidation time; tags group cached data. After a mutation, revalidatePath or revalidateTag invalidates the affected cache entries. Routes that use cookies or headers render dynamically."
+    - difficulty: hard
+      topic: Production
+      question: "How would you implement authentication in a Next.js app backed by a separate API, keeping tokens out of reach of JavaScript?"
+      concepts: [HttpOnly cookies, same-site proxy, CSRF protection, middleware, token refresh, SameSite]
+      follow_ups: ["How do you avoid several refresh requests at once?", "What does middleware protect and what must the API still check?"]
+      sample_answer: "Keep tokens in HttpOnly, Secure, SameSite cookies set by the API, and proxy /api through the same domain so cookies are first-party. Protect state-changing requests with a CSRF token. Middleware can redirect unauthenticated users, but the API must still authorise every request. Use a single shared refresh promise so concurrent 401s trigger one refresh."
+  nodejs:
+    - difficulty: easy
+      topic: Runtime
+      question: "Why is Node.js well suited to I/O-heavy servers, and when is it a poor fit?"
+      concepts: [event loop, non-blocking I/O, libuv thread pool, CPU-bound work, worker threads]
+      follow_ups: ["How would you handle a CPU-heavy task in Node?", "What is the libuv thread pool used for?"]
+      sample_answer: "Node runs JavaScript on a single thread with non-blocking I/O, so one process can handle many concurrent connections cheaply. CPU-heavy work blocks the event loop and every request with it; move it to worker threads, a separate service or a job queue."
+    - difficulty: medium
+      topic: Express
+      question: "How do middleware functions work in Express, and how would you structure error handling?"
+      concepts: [middleware chain, next(), error-handling middleware, async errors, request validation]
+      follow_ups: ["How do you handle errors thrown in async handlers?", "Where would you put authentication?"]
+      sample_answer: "Middleware run in order and either respond or call next(). An error-handling middleware with four arguments catches errors passed to next(err). Async handlers must forward rejected promises to next (or use a wrapper). Authentication and validation are middleware before the route handlers."
+    - difficulty: medium
+      topic: Streams
+      question: "What are streams in Node.js and why would you use them to process a large file?"
+      concepts: [readable, writable, pipe, backpressure, memory usage, pipeline()]
+      follow_ups: ["What is backpressure?", "How do you handle errors in a pipeline?"]
+      sample_answer: "Streams process data in chunks instead of loading it all, keeping memory constant. Piping a readable into a writable handles backpressure: the reader pauses when the writer's buffer is full. stream.pipeline propagates errors and cleans up all streams."
+    - difficulty: hard
+      topic: Scaling
+      question: "How would you scale a Node.js API to handle more traffic on a multi-core machine and across machines?"
+      concepts: [cluster module, PM2, stateless services, load balancer, shared sessions in Redis, horizontal scaling]
+      follow_ups: ["What breaks if you store sessions in memory?", "How would you handle WebSocket connections across instances?"]
+      sample_answer: "Run one process per core (cluster or a process manager) and several instances behind a load balancer. Keep instances stateless: sessions, caches and rate limits go to shared stores such as Redis. WebSockets need sticky sessions or a pub/sub layer to broadcast across instances."
+  fastapi:
+    - difficulty: easy
+      topic: Validation
+      question: "How does FastAPI use Pydantic models for request validation and response serialisation?"
+      concepts: [type hints, request body models, automatic 422 errors, response_model, OpenAPI schema]
+      follow_ups: ["How do you prevent a response from leaking internal fields?", "How do you reject unknown fields?"]
+      sample_answer: "Request bodies declared as Pydantic models are parsed and validated automatically; invalid input returns 422 with details. response_model filters and validates the output, so internal fields such as password hashes are not returned. The same models generate the OpenAPI documentation. extra='forbid' rejects unknown fields."
+    - difficulty: medium
+      topic: Dependency injection
+      question: "How does dependency injection work in FastAPI? How would you provide a database session per request?"
+      concepts: [Depends, yield dependencies, request scope, testing overrides, transactions]
+      follow_ups: ["How do you override a dependency in tests?", "Where should business logic live?"]
+      sample_answer: "Depends declares a callable whose result is injected into the handler. A dependency with yield can open a session, yield it, then commit or roll back in its cleanup, giving one transaction per request. app.dependency_overrides swaps dependencies in tests. Routers stay thin and call services."
+    - difficulty: medium
+      topic: Async
+      question: "When should a FastAPI endpoint be async def versus def, and what happens if you call blocking code inside an async endpoint?"
+      concepts: [event loop, thread pool for sync endpoints, blocking I/O, async drivers, run_in_threadpool]
+      follow_ups: ["How would you run a CPU-heavy task triggered by a request?", "What did you do in {project}?"]
+      sample_answer: "async def endpoints run on the event loop and must only await non-blocking calls; plain def endpoints run in a thread pool. A blocking call inside async def stalls every request on that worker. CPU-heavy work belongs in a background worker or process pool."
+    - difficulty: hard
+      topic: Production
+      question: "How would you add authentication, rate limiting and background jobs to a FastAPI service in production?"
+      concepts: [OAuth2/JWT or session cookies, dependencies for auth, Redis rate limiting, task queue, idempotency, observability]
+      follow_ups: ["How would you make a job safe to run twice?", "How do you trace a request across the API and worker?"]
+      sample_answer: "Authenticate in a dependency that validates the token or session and loads the user. Rate limit with counters in Redis keyed by user or IP. Long work goes to a task queue (ARQ, Celery) instead of BackgroundTasks, with idempotent jobs and retries. Propagate a request ID into logs and jobs for tracing."
+  sql:
+    - difficulty: easy
+      topic: Joins
+      question: "Explain the difference between INNER JOIN, LEFT JOIN and a FULL OUTER JOIN with an example."
+      concepts: [matching rows, NULLs for missing matches, join condition, anti-join]
+      follow_ups: ["How would you find customers with no orders?", "What happens to a WHERE filter on the right table of a LEFT JOIN?"]
+      sample_answer: "INNER JOIN returns only rows with matches in both tables; LEFT JOIN returns every left row and NULLs where the right has no match; FULL OUTER JOIN returns unmatched rows from both sides. Customers without orders: LEFT JOIN orders and filter WHERE orders.id IS NULL. A WHERE condition on the right table turns a LEFT JOIN into an inner join unless it is in the ON clause."
+    - difficulty: medium
+      topic: Aggregation
+      question: "Write a query to find the second-highest salary in each department. Explain your approach."
+      concepts: [window functions, DENSE_RANK, PARTITION BY, GROUP BY, ties]
+      follow_ups: ["How do ties change your answer?", "How would you do it without window functions?"]
+      sample_answer: "Use DENSE_RANK() OVER (PARTITION BY department_id ORDER BY salary DESC) in a subquery and select rows where the rank is 2. DENSE_RANK treats equal salaries as the same rank. Without window functions, select the max salary below each department's max."
+    - difficulty: medium
+      topic: Indexes
+      question: "How do indexes speed up queries, and when can an index make things slower?"
+      concepts: [B-tree, selectivity, composite index column order, write overhead, covering index, EXPLAIN]
+      follow_ups: ["How do you check whether a query uses an index?", "Why does column order matter in a composite index?"]
+      sample_answer: "A B-tree index lets the database find matching rows without scanning the table. It helps selective filters, joins and ORDER BY. Each index slows inserts and updates and uses storage; low-selectivity indexes may be ignored. A composite index on (a, b) helps filters on a or on a and b, not b alone. EXPLAIN ANALYZE shows the plan."
+    - difficulty: hard
+      topic: Transactions
+      question: "What problems do transaction isolation levels prevent, and how would you avoid two users booking the last seat at the same time?"
+      concepts: [dirty reads, non-repeatable reads, phantom reads, SELECT FOR UPDATE, unique constraints, optimistic locking]
+      follow_ups: ["What is a deadlock and how do you avoid one?", "What is optimistic locking?"]
+      sample_answer: "Isolation levels trade consistency for concurrency: read committed prevents dirty reads; repeatable read prevents non-repeatable reads; serializable prevents all anomalies. For the last seat, lock the row with SELECT ... FOR UPDATE, use a conditional UPDATE ... WHERE seats_left > 0, or rely on a unique constraint, so only one transaction succeeds."
+  dbms:
+    - difficulty: easy
+      topic: Normalisation
+      question: "What is database normalisation? Explain 1NF, 2NF and 3NF briefly."
+      concepts: [redundancy, update anomalies, atomic values, partial dependency, transitive dependency, denormalisation]
+      follow_ups: ["When would you deliberately denormalise?", "What anomalies does normalisation prevent?"]
+      sample_answer: "Normalisation organises tables to reduce redundancy and update anomalies. 1NF: atomic values, no repeating groups. 2NF: no non-key column depends on part of a composite key. 3NF: no non-key column depends on another non-key column. Read-heavy systems sometimes denormalise for speed."
+    - difficulty: medium
+      topic: ACID
+      question: "Explain the ACID properties and how a database implements durability."
+      concepts: [atomicity, consistency, isolation, durability, write-ahead log, commit]
+      follow_ups: ["What happens to an in-flight transaction if the server crashes?", "How do replicas relate to durability?"]
+      sample_answer: "Atomicity: all or nothing; consistency: constraints hold; isolation: concurrent transactions don't interfere beyond the isolation level; durability: committed data survives crashes. Durability usually comes from a write-ahead log flushed to disk before commit is acknowledged; on restart the log is replayed and uncommitted work is rolled back."
+    - difficulty: medium
+      topic: SQL vs NoSQL
+      question: "How would you choose between a relational database and a NoSQL store such as MongoDB or Redis for a feature?"
+      concepts: [data model, relationships, transactions, schema flexibility, access patterns, scaling]
+      follow_ups: ["What would you store in Redis rather than PostgreSQL?", "What is eventual consistency?"]
+      sample_answer: "Start from access patterns and consistency needs. Relational databases suit related data, joins and transactions. Document stores suit self-contained documents with flexible schemas; key-value stores like Redis suit caches, counters and sessions where speed matters more than querying. Many systems use both."
+    - difficulty: hard
+      topic: Scaling
+      question: "How would you scale a database that is becoming a bottleneck for a growing application?"
+      concepts: [query optimisation, indexing, read replicas, caching, connection pooling, partitioning, sharding]
+      follow_ups: ["What problems do read replicas introduce?", "How do you pick a shard key?"]
+      sample_answer: "Measure first: fix slow queries and indexes, add connection pooling and caching. Then add read replicas for read-heavy load, accepting replication lag. Partition large tables. Sharding spreads writes but complicates joins and transactions; the shard key should spread load evenly and keep related data together."
+  operating_systems:
+    - difficulty: easy
+      topic: Processes and threads
+      question: "What is the difference between a process and a thread?"
+      concepts: [address space, shared memory, context switch cost, isolation, synchronisation]
+      follow_ups: ["When would you choose processes over threads?", "What does a context switch involve?"]
+      sample_answer: "A process has its own address space and resources; threads within a process share memory and file handles but have their own stacks and registers. Threads are cheaper to create and switch between and communicate through shared memory, which needs synchronisation; processes give isolation, so one crashing doesn't take down the others."
+    - difficulty: medium
+      topic: Synchronisation
+      question: "What is a deadlock, what conditions cause it, and how can it be prevented?"
+      concepts: [mutual exclusion, hold and wait, no preemption, circular wait, lock ordering, timeouts]
+      follow_ups: ["What is the difference between a mutex and a semaphore?", "What is a livelock?"]
+      sample_answer: "A deadlock is when threads wait forever for resources held by each other. It needs all four Coffman conditions: mutual exclusion, hold and wait, no preemption and circular wait. Prevent it by breaking one, usually by acquiring locks in a global order or using timeouts."
+    - difficulty: medium
+      topic: Memory
+      question: "Explain virtual memory and paging. What happens on a page fault?"
+      concepts: [virtual address space, page table, TLB, page fault, swapping, thrashing]
+      follow_ups: ["What is thrashing?", "What does the TLB do?"]
+      sample_answer: "Each process sees its own virtual address space, mapped to physical frames through page tables; the TLB caches recent translations. When a page isn't in memory, a page fault traps to the OS, which loads it from disk (evicting another page if needed) and resumes the process. Too many faults cause thrashing."
+    - difficulty: hard
+      topic: Scheduling
+      question: "Compare CPU scheduling algorithms such as round robin, shortest job first and multilevel feedback queues."
+      concepts: [throughput, turnaround time, response time, starvation, time quantum, aging]
+      follow_ups: ["How does the time quantum affect round robin?", "How do OS schedulers avoid starvation?"]
+      sample_answer: "Round robin gives each process a time slice, good for responsiveness; too small a quantum wastes time on context switches. Shortest job first minimises average waiting time but needs run-time estimates and can starve long jobs. Multilevel feedback queues adapt priorities from behaviour and use aging to prevent starvation."
+  computer_networks:
+    - difficulty: easy
+      topic: TCP and UDP
+      question: "What is the difference between TCP and UDP, and when would you use each?"
+      concepts: [connection-oriented, reliability, ordering, congestion control, latency, streaming and DNS]
+      follow_ups: ["How does TCP guarantee delivery?", "Why does DNS mostly use UDP?"]
+      sample_answer: "TCP is connection-oriented and provides reliable, ordered delivery with flow and congestion control; UDP sends independent datagrams without guarantees and with less overhead. Use TCP for web, APIs and file transfer; UDP for real-time media, games and DNS queries, where latency matters more than retransmission."
+    - difficulty: medium
+      topic: HTTP
+      question: "What happens when you type a URL into a browser and press Enter?"
+      concepts: [DNS resolution, TCP handshake, TLS handshake, HTTP request, response, rendering, caching]
+      follow_ups: ["What does the TLS handshake establish?", "Where can caching happen along the way?"]
+      sample_answer: "The browser resolves the domain through DNS, opens a TCP connection (three-way handshake) and a TLS session for HTTPS, then sends an HTTP request. The server responds; the browser parses HTML, requests CSS, JS and images, and renders the page. Caching can happen in the browser, CDNs and DNS resolvers."
+    - difficulty: medium
+      topic: HTTP semantics
+      question: "Explain HTTP methods, status codes and what makes a request idempotent."
+      concepts: [GET, POST, PUT, PATCH, DELETE, idempotency, 2xx/4xx/5xx, safe methods]
+      follow_ups: ["How would you make a POST safe to retry?", "When do you return 409 versus 422?"]
+      sample_answer: "GET reads, POST creates, PUT replaces, PATCH partially updates and DELETE removes. A request is idempotent if repeating it has the same effect: GET, PUT and DELETE are; POST is not, so clients send an idempotency key to make retries safe. 2xx means success, 4xx a client problem, 5xx a server problem."
+    - difficulty: hard
+      topic: Security
+      question: "How do HTTPS and certificates protect communication, and what attacks do they not prevent?"
+      concepts: [TLS, certificates and CAs, asymmetric and symmetric encryption, MITM, HSTS, XSS and CSRF are application-level]
+      follow_ups: ["What is HSTS?", "What is certificate pinning?"]
+      sample_answer: "TLS authenticates the server with a certificate signed by a trusted CA, then negotiates symmetric keys, giving confidentiality and integrity in transit. It does not protect against application bugs such as XSS, CSRF or SQL injection, or a compromised server. HSTS forces browsers to use HTTPS."
+  system_design:
+    - difficulty: medium
+      topic: URL shortener
+      question: "Design a URL shortening service. Walk through the API, data model and how you would scale reads."
+      concepts: [ID generation, base62, key-value lookup, caching, read-heavy scaling, redirects 301/302, analytics]
+      follow_ups: ["How do you avoid collisions?", "How would you count clicks without slowing redirects?"]
+      sample_answer: "API: create short URL, redirect. Generate IDs with a counter or random keys encoded in base62, stored with the long URL in a key-value or relational store with a unique index. Reads dominate, so cache hot keys in Redis and serve redirects from many stateless instances. Record clicks asynchronously through a queue."
+    - difficulty: medium
+      topic: Caching
+      question: "Where would you add caching in a web application, and how do you keep the cache consistent with the database?"
+      concepts: [cache-aside, TTL, invalidation, write-through, thundering herd, CDN]
+      follow_ups: ["What is a cache stampede?", "What should never be cached?"]
+      sample_answer: "Cache at the CDN for static assets, in Redis for expensive or frequent reads, and in the client. Cache-aside: read from cache, fall back to the database and populate it; invalidate or update on writes and set TTLs as a safety net. Protect against stampedes with locking or early refresh. Don't share caches of private data between users."
+    - difficulty: hard
+      topic: Background processing
+      question: "Design a system that processes uploaded documents asynchronously, such as a resume analyzer, so that it is reliable when workers crash."
+      concepts: [job queue, idempotent jobs, retries with backoff, status tracking, leases, dead-letter, object storage]
+      follow_ups: ["How do you stop a job being processed twice?", "How does the user see progress?"]
+      sample_answer: "Store the file in object storage and a row with status 'pending', then enqueue a job with the row ID. Workers claim the row atomically with a lease, update progress, and retry transient failures with backoff. A recovery job re-queues rows whose lease expired. Jobs are idempotent, so duplicates are harmless; the client polls the status."
+    - difficulty: hard
+      topic: Rate limiting
+      question: "Design a rate limiter for a public API. Which algorithm would you use and where would it run?"
+      concepts: [fixed window, sliding window, token bucket, Redis counters, distributed limits, 429 and Retry-After]
+      follow_ups: ["What happens if Redis is down?", "How do you limit per user and per IP?"]
+      sample_answer: "A token bucket allows bursts up to a capacity and refills at a steady rate; sliding windows are more precise than fixed windows. In a distributed system keep counters in Redis with atomic increments and expiry, keyed by user, API key or IP. Return 429 with Retry-After. Decide whether to fail open or closed when Redis is unavailable."
+  ai_ml:
+    - difficulty: easy
+      topic: Fundamentals
+      question: "What is overfitting, and how do you detect and reduce it?"
+      concepts: [training vs validation error, regularisation, cross-validation, more data, early stopping, simpler models]
+      follow_ups: ["What is the bias-variance trade-off?", "How would you set up validation for time-series data?"]
+      sample_answer: "Overfitting is when a model learns noise in the training data and generalises poorly, visible as low training error but high validation error. Reduce it with more data, regularisation (L1/L2, dropout), simpler models, early stopping and cross-validation to choose hyperparameters."
+    - difficulty: medium
+      topic: Evaluation
+      question: "Your classifier has 98% accuracy on a dataset where 2% of examples are positive. Is it good? Which metrics would you use instead?"
+      concepts: [class imbalance, precision, recall, F1, ROC-AUC, PR-AUC, confusion matrix, threshold choice]
+      follow_ups: ["How would you choose a decision threshold?", "How do you handle imbalanced training data?"]
+      sample_answer: "Not necessarily: predicting 'negative' always gives 98% accuracy. Look at the confusion matrix, precision, recall and F1, and PR-AUC, which is informative for rare positives. Choose the threshold from the cost of false positives versus false negatives."
+    - difficulty: medium
+      topic: Feature engineering
+      question: "Walk through how you would build a model to predict something from tabular data, from raw data to deployment."
+      concepts: [data cleaning, train/validation/test split, leakage, feature engineering, baseline model, monitoring]
+      follow_ups: ["What is data leakage? Give an example.", "How do you know the model has degraded after deployment?"]
+      sample_answer: "Clarify the target and metric, explore and clean the data, split before any fitting to avoid leakage, build a simple baseline, then iterate on features and models with cross-validation. Evaluate once on the held-out test set, deploy with input validation, and monitor prediction and data drift."
+    - difficulty: hard
+      topic: Deep learning
+      question: "Explain how a transformer processes a sentence, and why attention helped over recurrent networks."
+      concepts: [tokens and embeddings, self-attention, queries keys values, positional encoding, parallelism, long-range dependencies]
+      follow_ups: ["What is the computational cost of attention with sequence length?", "What does multi-head attention add?"]
+      sample_answer: "Tokens become embeddings plus positional information. In self-attention each token builds queries, keys and values; attention weights from query-key similarity mix the values, so every token can use context from any position. Unlike RNNs, this processes tokens in parallel and handles long-range dependencies, at O(n^2) cost in sequence length."
+  rag_llm:
+    - difficulty: easy
+      topic: Fundamentals
+      question: "What is retrieval-augmented generation, and what problem does it solve compared with using an LLM alone?"
+      concepts: [grounding, retrieval, embeddings, context window, hallucination, fresh or private data]
+      follow_ups: ["What are the failure modes of RAG?", "When would fine-tuning be better?"]
+      sample_answer: "RAG retrieves relevant passages from your own data and passes them to the LLM as context, so answers are grounded in sources the model was not trained on, can cite them, and are easier to keep current. It reduces but doesn't remove hallucination; poor retrieval leads to poor answers."
+    - difficulty: medium
+      topic: Retrieval
+      question: "How would you choose a chunking strategy and retrieval method for a RAG system over long documents?"
+      concepts: [chunk size and overlap, structure-aware chunking, embeddings, hybrid search, BM25, reranking, metadata filters]
+      follow_ups: ["How would you evaluate retrieval quality?", "Why combine keyword and vector search?"]
+      sample_answer: "Chunk along the document's structure (sections, paragraphs) with modest overlap so chunks are self-contained. Combine vector search with keyword search, since exact terms such as product names are often missed by embeddings, then rerank. Filter by metadata such as owner. Measure with recall@k and MRR on a labelled query set."
+    - difficulty: medium
+      topic: Safety
+      question: "What is prompt injection, and how would you defend an LLM application that reads untrusted documents?"
+      concepts: [untrusted input, delimiters, no tool access, output validation, least privilege, structured output]
+      follow_ups: ["Why is a system prompt alone not enough?", "What should the LLM never be allowed to decide?"]
+      sample_answer: "Prompt injection is text in the input that tries to override the application's instructions. Defences: treat documents as data inside clear delimiters, give the model no tools or permissions it doesn't need, require structured output and validate it, verify claims against the source, and keep critical decisions such as scores or access control in deterministic code."
+    - difficulty: hard
+      topic: Production LLM systems
+      question: "How would you make an LLM feature reliable and affordable in production?"
+      concepts: [timeouts and retries, fallbacks, caching, token limits, structured output validation, evaluation sets, observability]
+      follow_ups: ["How would you detect quality regressions when you change a prompt?", "How do you track cost per user?"]
+      sample_answer: "Set timeouts and retry transient errors with backoff; have a fallback when the provider fails. Validate structured output and retry once with feedback. Cap input tokens, cache results by input hash, and version prompts. Keep an evaluation set to catch regressions, and log latency and token usage per request."
+  project:
+    - difficulty: easy
+      topic: Overview
+      question: "Walk me through {project}. What problem did it solve, and what was your part in it?"
+      concepts: [problem statement, your contribution, architecture, technologies, outcome]
+      follow_ups: ["What would you do differently if you started again?", "How did you measure whether it worked?"]
+    - difficulty: medium
+      topic: Technical decisions
+      question: "In {project} you used {project_tech}. Why did you choose that stack, and what alternatives did you consider?"
+      concepts: [trade-offs, alternatives, constraints, team familiarity, performance]
+      follow_ups: ["What limitation of that choice did you run into?", "How would it change at ten times the scale?"]
+    - difficulty: medium
+      topic: Challenges
+      question: "What was the hardest technical problem in {project}, and how did you debug and solve it?"
+      concepts: [problem diagnosis, hypotheses, tools used, root cause, verification]
+      follow_ups: ["How did you confirm the fix worked?", "How would you prevent it happening again?"]
+    - difficulty: hard
+      topic: Quality and scale
+      question: "How did you test {project}, and what would you change to make it production-ready for many more users?"
+      concepts: [unit and integration tests, monitoring, error handling, security, scalability, deployment]
+      follow_ups: ["Which part would fail first under load?", "How would you handle secrets and configuration?"]
+    - difficulty: medium
+      topic: Relevance to the role
+      question: "Which part of {project} is most relevant to the {role} role, and how would you apply what you learned to {skill}?"
+      concepts: [transferable skills, specific examples, connection to job requirements]
+      follow_ups: ["What would you need to learn first in this role?"]
+  hr:
+    - difficulty: easy
+      topic: Introduction
+      question: "Tell me about yourself, with a focus on what prepares you for the {role} role."
+      concepts: [concise background, relevant experience, motivation, link to the role]
+      follow_ups: ["What are you looking for in your next role?"]
+    - difficulty: easy
+      topic: Motivation
+      question: "Why are you interested in the {role} position at {company}?"
+      concepts: [research about the company, fit with your goals, specific reasons]
+      follow_ups: ["What do you know about our product or users?"]
+    - difficulty: medium
+      topic: Strengths and growth
+      question: "What is a skill you are actively improving, and what are you doing about it?"
+      concepts: [self-awareness, concrete plan, progress so far]
+      follow_ups: ["How will you know you have improved?"]
+    - difficulty: medium
+      topic: Career goals
+      question: "Where do you want to grow in the next two to three years, and how does this role fit into that?"
+      concepts: [realistic goals, alignment with the role, learning mindset]
+      follow_ups: ["What kind of mentorship or team helps you grow?"]
+    - difficulty: hard
+      topic: Gaps
+      question: "The {role} role asks for {skill}, which your resume doesn't show much of. How would you get up to speed?"
+      concepts: [honesty, learning plan, related experience, timeline]
+      follow_ups: ["Have you learned a new technology quickly before? How?"]
+  behavioral:
+    - difficulty: easy
+      topic: Teamwork
+      question: "Tell me about a time you worked in a team to deliver something under a deadline. What was your role?"
+      concepts: [STAR structure, specific situation, your actions, measurable result]
+      follow_ups: ["What would you do differently?"]
+    - difficulty: medium
+      topic: Conflict
+      question: "Describe a disagreement you had with a teammate about a technical decision. How did you resolve it?"
+      concepts: [STAR structure, listening, data-driven argument, compromise, outcome]
+      follow_ups: ["What did you learn about working with that person?"]
+    - difficulty: medium
+      topic: Failure
+      question: "Tell me about a time something you built or shipped didn't work as expected. What happened next?"
+      concepts: [ownership, root cause, communication, prevention, learning]
+      follow_ups: ["How did you communicate the problem to others?"]
+    - difficulty: medium
+      topic: Learning
+      question: "Describe a time you had to learn a new technology quickly to finish a task, for example while working on {project}."
+      concepts: [learning approach, resources, applying knowledge, result]
+      follow_ups: ["How do you decide what is 'good enough' when learning under time pressure?"]
+    - difficulty: hard
+      topic: Ownership
+      question: "Tell me about a time you noticed a problem that wasn't your responsibility and decided to act on it."
+      concepts: [initiative, judgement, stakeholder communication, impact]
+      follow_ups: ["How did you make sure you weren't stepping on anyone's toes?"]

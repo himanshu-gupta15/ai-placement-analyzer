@@ -7,6 +7,7 @@ from app.models.interview import InterviewQuestion, InterviewResponse, Interview
 from app.models.job import JobDescription, JobRequirement
 from app.models.processing import DocumentProcessingError, FileDeletion
 from app.models.resume import Resume, ResumeSection, ResumeVersion
+from app.models.roadmap import Roadmap, RoadmapMilestone
 from app.models.user import EmailVerificationToken, PasswordResetToken, RefreshToken, User
 
 __all__ = [
@@ -27,6 +28,8 @@ __all__ = [
     "Resume",
     "ResumeSection",
     "ResumeVersion",
+    "Roadmap",
+    "RoadmapMilestone",
     "SkillGap",
     "SkillMatch",
     "User",
