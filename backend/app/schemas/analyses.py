@@ -96,6 +96,10 @@ class AnalysisDocuments(BaseModel):
     company_name: str | None
 
 
+class AnalysisListItem(AnalysisSummary):
+    documents: AnalysisDocuments
+
+
 class Reproducibility(BaseModel):
     llm_provider: str
     llm_model: str

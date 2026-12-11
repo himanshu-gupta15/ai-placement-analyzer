@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Response, status
 
 from app.api.cookies import clear_session_cookies, set_session_cookies
@@ -11,6 +13,7 @@ from app.api.deps import (
     UserServiceDep,
 )
 from app.schemas.auth import (
+    ActiveSessionResponse,
     ChangePasswordRequest,
     DeleteAccountRequest,
     SessionResponse,
@@ -85,3 +88,41 @@ async def delete_me(
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookies(response, settings)
     return response
+
+
+@router.get(
+    "/me/sessions",
+    response_model=list[ActiveSessionResponse],
+    summary="Browsers and devices signed in to this account",
+)
+async def list_sessions(
+    auth: AuthContextDep, service: AuthServiceDep
+) -> list[ActiveSessionResponse]:
+    tokens = await service.list_sessions(auth=auth)
+    return [
+        ActiveSessionResponse(
+            id=t.family_id,
+            started_at=t.session_started_at,
+            last_active_at=t.created_at,
+            expires_at=t.expires_at,
+            user_agent=t.user_agent,
+            ip_address=str(t.ip_address) if t.ip_address else None,
+            current=t.family_id == auth.session_id,
+        )
+        for t in tokens
+    ]
+
+
+@router.delete(
+    "/me/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Sign out another browser or device",
+)
+async def revoke_session(
+    session_id: uuid.UUID,
+    auth: AuthContextDep,
+    service: AuthServiceDep,
+    ctx: RequestContextDep,
+) -> Response:
+    await service.revoke_session(auth=auth, session_id=session_id, ctx=ctx)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

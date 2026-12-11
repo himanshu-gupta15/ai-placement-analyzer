@@ -40,6 +40,7 @@ class AuditAction:
     LOGIN_LOCKED = "auth.login.locked"
     LOGOUT = "auth.logout"
     LOGOUT_ALL = "auth.logout_all"
+    SESSION_REVOKED = "auth.session.revoked"
     REFRESH_REUSE_DETECTED = "auth.refresh.reuse_detected"
     EMAIL_VERIFIED = "auth.email_verified"
     PASSWORD_RESET_REQUESTED = "auth.password_reset.requested"

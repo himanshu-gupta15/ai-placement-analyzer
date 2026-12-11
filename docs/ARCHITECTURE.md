@@ -1,6 +1,6 @@
 # AI Placement Analyzer — Architecture
 
-Status: Phase 2 complete (backend foundation: config, logging, errors, DB layer, all models and the initial migration, Redis/ARQ, health checks). Sections describing later features name the phase that builds them.
+Status: Phases 1–8 complete (backend through advanced AI features, and the Next.js frontend). Sections describing later features name the phase that builds them.
 
 ## 1. Goals and non-goals
 
@@ -45,7 +45,7 @@ Next.js (App Router) ── rewrites /api/* ──► FastAPI (uvicorn)
 | Area | Choice | Notes |
 |---|---|---|
 | Frontend | Next.js (App Router), TypeScript, Tailwind, shadcn/ui, Framer Motion, React Hook Form + Zod, TanStack Query, Recharts | Latest stable at install time |
-| Frontend tests | Vitest + Testing Library + MSW (API mocking) | Playwright optional for e2e smoke in Phase 9 |
+| Frontend tests | Vitest + Testing Library (fetch stubbed per test); Playwright for the end-to-end workflow | |
 | Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 (async, asyncpg), Alembic | Python 3.12 in Docker; the host's 3.13 also works |
 | Vector | pgvector (HNSW index, cosine) | `pgvector/pgvector:pg16` image |
 | AI | LangChain (`langchain-core`, `langchain-openai`, `langchain-google-genai`, text splitters), LangGraph + `langgraph-checkpoint-postgres` | Provider chosen by env |
@@ -230,6 +230,8 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | GET/PATCH | /users/me | Profile and theme |
 | POST | /users/me/change-password | Requires the current password; revokes other sessions and reissues this one |
 | DELETE | /users/me | Requires the password; deletes the account, all documents and embeddings, and every stored file (via the deletion outbox) |
+| GET | /users/me/sessions | Active sessions (device, IP, start and last activity), the current one marked (Phase 8) |
+| DELETE | /users/me/sessions/{id} | Signs out another session immediately; 400 for the current one (use logout), 404 if not yours |
 | POST | /resumes | multipart `file` (+ optional `title`); **202** with the new version in `uploaded`/`pending`; processing continues in the worker; 409 `DUPLICATE_DOCUMENT` on an identical file; 413/415/422 with a specific code on bad files |
 | POST | /resumes/{id}/versions | multipart; adds a version and makes it current |
 | GET | /resumes | Paginated, with the current version's processing state |
@@ -245,7 +247,7 @@ Error codes are a stable enum shared with the frontend (`types/errors.ts`). Resp
 | PUT | /jobs/{id}/requirements | Review/edit after extraction: replaces the list; edited rows become `user_edited`, new ones `user_added`, omitted ones are soft-deleted; bumps `requirements_revision`; 409 `DOCUMENT_NOT_READY` before completion |
 | POST | /jobs/{id}/retry · GET /jobs/{id}/file · DELETE /jobs/{id} | As for resumes |
 | POST | /analyses | `{resume_version_id, job_description_id, force?}` plus `Idempotency-Key` header; 202 `{id, status}`; 200 with the existing analysis if the same input was already completed |
-| GET | /analyses | Paginated; filter by status |
+| GET | /analyses | Paginated; filter by status. Each item includes `documents` (resume title and version, job title, company), joined with owner-scoped SQL |
 | GET | /analyses/{id} | Status, progress step, and full results when completed |
 | POST | /analyses/{id}/retry | Only from `failed`; resumes from the checkpoint |
 | POST | /analyses/{id}/rerun | A fresh analysis of the same documents |
@@ -396,7 +398,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
   - analysis creation and retries: `ANALYSIS_REQUESTS_PER_HOUR` (30/h) per user
   - roadmaps 30/h, question generation 30/h, interview sessions 20/h, answers 200/h, PDF reports 60/h per user
 - **Enumeration resistance:** register, forgot-password, login errors and lockout look the same whether or not an account exists, and unknown-email logins verify against a dummy hash.
-- **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `frame-ancestors`) are set in Next.js middleware and FastAPI.
+- **CORS** is restricted to the configured frontend origin. Security headers (CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are set in `next.config.ts` `headers()` for pages and by FastAPI for the API.
 - **XSS:** React escaping; LLM and document text is never rendered as HTML (plain text only, no `dangerouslySetInnerHTML`).
 - **SQL injection:** SQLAlchemy parameterized queries only.
 - **Secrets:** environment variables only, validated by `pydantic-settings` at startup. No `NEXT_PUBLIC_` variable holds anything secret.
@@ -404,18 +406,27 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 
 ## 12. Frontend
 
-- Route groups: `(marketing)` (landing), `(auth)` (login, register, forgot, reset), and `(app)` (sidebar layout, protected by middleware that checks for the session cookie, with the server confirming via `/users/me`).
-- API client: a fetch wrapper with a timeout (`AbortController`), typed error mapping from the error-code enum, and silent refresh on 401 followed by a single retry; if the refresh fails, it redirects to login. TanStack Query handles retries (none on 4xx), offline detection, and optimistic toggles for saved or completed questions.
-- Forms: React Hook Form with Zod. Submit buttons are disabled while pending, and `Idempotency-Key` guards against duplicate analysis submissions.
-- Design: a neutral palette with one accent color, Inter or Geist type, and shadcn tokens for light and dark themes. Recharts covers the score radial, component bar breakdown, and skill-status distribution. Motion is limited to short opacity and translate transitions and respects `prefers-reduced-motion`.
-- **No fake data:** dashboard numbers come from `/dashboard/summary`. The landing page's "example analysis" is labelled as a sample.
+Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScript, Tailwind 4, shadcn/ui, TanStack Query, React Hook Form + Zod, Recharts, Framer Motion).
+
+- **Routes.** `(marketing)` is the landing page (`/`). `(auth)` has login, register, verify-email, forgot-password and reset-password. `(app)` has the sidebar shell: dashboard, resumes (list, detail with versions), jobs (list, new, detail with the requirements editor), analyses (list, new, detail, compare, skill gaps), roadmaps (list, detail), interviews (history and analytics, question library, new session, live session, compare) and settings.
+- **Same-origin API.** `next.config.ts` rewrites `/api/:path*` to `BACKEND_URL` (server-side only; default `http://localhost:8000`). Rewrites are resolved at build time, so set `BACKEND_URL` when building the image. The browser only ever calls `/api/v1/*` on its own origin, so auth cookies are first-party and no backend address or secret is in client bundles.
+- **Route protection.** `src/proxy.ts` (Next 16's middleware) redirects protected prefixes to `/login?next=…` when there is no CSRF cookie. This is only an optimistic check to avoid a flash of the app shell; the API decides access on every call, and a 401 from any query sends the user to login. The proxy matcher excludes `/api`, so uploads are never buffered by Next.
+- **API client** (`src/lib/api/client.ts`) is the only code that calls the backend. It sends cookies, echoes the CSRF cookie as `X-CSRF-Token` on unsafe methods, applies a timeout, and maps the error envelope to `ApiError` (code, message, details, request ID, `Retry-After`). On `401 ACCESS_TOKEN_EXPIRED` it runs one shared (single-flight) refresh and retries once; `TOKEN_ROTATED` retries once; session-over codes call the shell's handler, which does a full page load to `/login` (dropping all in-memory document state). Uploads use XHR for progress, with the same CSRF and refresh rules. Downloads fetch a blob and save it; nothing from the API is rendered as HTML.
+- **Types** are generated from the backend's OpenAPI schema (`npm run gen:api` → `src/lib/api/schema.d.ts`), so request and response shapes are checked by `tsc`.
+- **Data.** TanStack Query (30 s stale time, no retry on 4xx, 2 retries otherwise). Pages poll only while something is processing (resumes and jobs every 2 s, analyses every 2 s with a step list, nothing once a state is final). Analysis creation sends an `Idempotency-Key` that is kept for one intent and replaced after an error.
+- **Forms** use React Hook Form with Zod schemas that mirror the API limits (the API stays the authority); server field errors from `details.fields` are mapped back onto inputs.
+- **Accessibility.** Skip link, labelled inputs with `aria-describedby` errors, keyboard-operable dropzone (a real file input), status always shown with an icon and a word, `aria-live` for progress and counters, and a data table behind every chart.
+- **Charts** follow one method: one series per chart in a single validated blue, status colours only for status (with icon and label), thin bars with rounded ends, hover tooltips, no dual axes. Analysis components are a horizontal bar chart (0–100), skills a stacked status bar, interview criteria bars (0–10) and a score trend line.
+- **Design.** shadcn tokens with an indigo accent for light and dark themes (system default; the choice is saved to the account). Motion is limited to short fade-ins on the landing page and is disabled under `prefers-reduced-motion`.
+- **CSP.** `script-src 'self' 'unsafe-inline'` (plus `'unsafe-eval'` in development only), `connect-src 'self'`, `frame-ancestors 'none'`. Inline scripts are allowed because Next's streamed RSC payload is inline, and nonces would force every page to render dynamically. The XSS defence is that no API or document text is ever rendered as HTML. Revisit with nonces or hashes if pages become dynamic anyway.
+- **No fake data.** Dashboard numbers come from `/dashboard/summary`; empty accounts see a getting-started card. The landing page's example analysis is labelled "Illustrative example, not real user data", and pricing states the free beta honestly.
 
 ## 13. Testing strategy
 
 - **Unit tests:** extraction (fixture files: normal, two-column, multi-page, scanned, encrypted, corrupted, empty, DOCX tables, renamed `.exe`), normalization, sectionizer, taxonomy matcher, scoring engine (table-driven, including re-normalization), evidence verifier, token trimming, security helpers.
 - **Graph tests:** each node in isolation, using `FakeChatModel` (structured responses from fixtures) and deterministic hash-based fake embeddings; conditional routing for degraded and failed paths; retry-then-fallback; output-validation failure.
 - **Integration tests:** real Postgres with pgvector (docker locally, a service container in CI), httpx `AsyncClient` against the app, running the full pipeline from upload through analysis with fake providers. They cover cross-user isolation for every endpoint and in vector search, concurrent duplicate analysis requests, and refresh-token reuse detection.
-- **Frontend tests:** Vitest with Testing Library and MSW: form validation, the auth flow, upload states (progress, errors), analysis rendering (completed, partial or degraded, failed, pending), and API error and offline handling.
+- **Frontend tests:** Vitest with Testing Library (`npm test`): the API client (CSRF header, single-flight refresh, session-ended handling, timeouts, network errors, error parsing), error copy, validation and safe redirects, the login form, the dropzone, confirmation dialogs, link sanitising and requirement limits. Playwright (`npm run test:e2e`) drives the whole workflow through the UI against the Docker stack, from registration and email verification to account deletion.
 - **CI:** lint (ruff, mypy, eslint, tsc), then backend and frontend tests, then Docker builds.
 
 ## 14. Development roadmap
@@ -429,7 +440,7 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 | 5 ✅ | Embedding providers (OpenAI, Gemini, Hugging Face, offline), section-aware chunking, background indexing, hybrid pgvector + full-text retrieval, search/evidence/reindex API, eval dataset | Retrieval, isolation, failure-mode and eval (Recall@K, Precision@K, MRR) tests; Docker end-to-end |
 | 6 ✅ | Taxonomy, deterministic scoring engine, LangGraph analysis with Postgres checkpoints, ARQ worker and recovery, analyses endpoints (history, compare, rerun, retry, delete, report) | Matching, scoring and narrative unit tests; API, isolation, idempotency, injection, checkpoint-resume and recovery integration tests |
 | 7 ✅ | Skill-gap report, learning roadmaps, question library (19 categories), mock interviews with per-criterion feedback, interview analytics, PDF reports | AI unit tests with scripted LLMs; API, transition, concurrency, outage, injection, isolation and PDF integration tests |
-| 8 | Frontend: design system, all pages wired to real APIs | Vitest suite plus manual run |
+| 8 ✅ | Frontend: design system, landing page, auth, dashboard, documents, analyses, roadmaps, question library, mock interviews, settings, all wired to real APIs | Vitest suite; Playwright end-to-end workflow against Docker |
 | 9 | Hardening: edge-case sweep, security review, responsive check, cleanup | Full test run |
 | 10 | Production Dockerfiles, compose profiles, CI workflow, DEPLOYMENT.md | CI green, `docker compose up` |
 

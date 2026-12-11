@@ -25,7 +25,12 @@ from app.core.rate_limit import RateLimiter, RateLimitPolicy
 from app.db.session import run_after_commit
 from app.models import Analysis, JobDescription, Recommendation, ResumeVersion, SkillGap, SkillMatch
 from app.models.enums import AnalysisStatus, ProcessingStatus
-from app.repositories.analyses import ACTIVE, AnalysisFilters, AnalysisRepository
+from app.repositories.analyses import (
+    ACTIVE,
+    AnalysisFilters,
+    AnalysisRepository,
+    DocumentNames,
+)
 from app.repositories.jobs import JobRepository
 from app.repositories.resumes import ResumeRepository
 from app.services.analysis_runner import enqueue_analysis
@@ -52,6 +57,12 @@ class AnalysisDetail:
     resume_version_number: int | None
     job_title: str | None
     company_name: str | None
+
+
+@dataclass(slots=True)
+class AnalysisListEntry:
+    analysis: Analysis
+    documents: DocumentNames
 
 
 def _not_found() -> NotFoundError:
@@ -224,8 +235,11 @@ class AnalysisService:
 
     async def list_page(
         self, *, user_id: uuid.UUID, filters: AnalysisFilters, page: int, page_size: int
-    ) -> tuple[list[Analysis], int]:
-        return await self._repo.list_page(user_id, filters, page=page, page_size=page_size)
+    ) -> tuple[list[AnalysisListEntry], int]:
+        items, total = await self._repo.list_page(user_id, filters, page=page, page_size=page_size)
+        names = await self._repo.document_names(user_id, [a.id for a in items])
+        missing = DocumentNames(None, None, None, None)
+        return [AnalysisListEntry(a, names.get(a.id, missing)) for a in items], total
 
     async def compare(
         self, *, user_id: uuid.UUID, analysis_ids: list[uuid.UUID]

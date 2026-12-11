@@ -56,6 +56,19 @@ class RefreshTokenRepository:
         )
         return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
+    async def active_sessions(self, user_id: uuid.UUID, now: datetime) -> list[RefreshToken]:
+        """The live token of each active session (one unrevoked token per family)."""
+        result = await self._session.execute(
+            select(RefreshToken)
+            .where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.revoked_at.is_(None),
+                RefreshToken.expires_at > now,
+            )
+            .order_by(RefreshToken.created_at.desc(), RefreshToken.id)
+        )
+        return list(result.scalars())
+
     async def revoke_all_for_user(self, user_id: uuid.UUID, now: datetime) -> int:
         result = await self._session.execute(
             update(RefreshToken)

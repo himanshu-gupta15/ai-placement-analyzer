@@ -97,3 +97,15 @@ class SessionResponse(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class ActiveSessionResponse(BaseModel):
+    """A signed-in browser or device (one refresh-token family)."""
+
+    id: uuid.UUID
+    started_at: datetime
+    last_active_at: datetime = Field(description="When the session last refreshed its tokens")
+    expires_at: datetime
+    user_agent: str | None
+    ip_address: str | None
+    current: bool

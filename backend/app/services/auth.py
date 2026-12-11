@@ -31,6 +31,7 @@ from app.core.errors import (
     BadRequestError,
     ErrorCode,
     ForbiddenError,
+    NotFoundError,
     RateLimitedError,
     SessionTerminatedError,
 )
@@ -324,6 +325,31 @@ class AuthService:
         await self._refresh_tokens.revoke_all_for_user(user.id, utcnow())
         await self._users.bump_auth_version(user)
         self._audit.record_after_commit(self._session, AuditAction.LOGOUT_ALL, ctx, user_id=user.id)
+
+    async def list_sessions(self, *, auth: AuthContext) -> list[RefreshToken]:
+        return await self._refresh_tokens.active_sessions(auth.user.id, utcnow())
+
+    async def revoke_session(
+        self, *, auth: AuthContext, session_id: uuid.UUID, ctx: RequestContext
+    ) -> None:
+        """Sign out one other device. The current session uses logout instead."""
+        if session_id == auth.session_id:
+            raise BadRequestError(
+                "This is your current session. Use log out instead.",
+                code=ErrorCode.VALIDATION_ERROR,
+            )
+        revoked = await self._refresh_tokens.revoke_family(
+            user_id=auth.user.id, family_id=session_id, now=utcnow()
+        )
+        if not revoked:
+            raise NotFoundError("Session not found.")
+        self._audit.record_after_commit(
+            self._session,
+            AuditAction.SESSION_REVOKED,
+            ctx,
+            user_id=auth.user.id,
+            metadata={"session_id": str(session_id)},
+        )
 
     # ------------------------------------------------------------------ authenticate
 

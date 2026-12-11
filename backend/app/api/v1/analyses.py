@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, Query, Response, status
 
 from app.api.analysis_presenters import (
     analysis_detail,
+    analysis_list_item,
     analysis_summary,
     compare_response,
     report_json,
@@ -26,6 +27,7 @@ from app.models.enums import AnalysisStatus
 from app.repositories.analyses import AnalysisFilters
 from app.schemas.analyses import (
     AnalysisDetailResponse,
+    AnalysisListItem,
     AnalysisSummary,
     CompareResponse,
     CreateAnalysisRequest,
@@ -74,7 +76,7 @@ async def create_analysis(
     return analysis_summary(result.analysis, reused=not result.created)
 
 
-@router.get("", response_model=Page[AnalysisSummary], summary="Your analysis history")
+@router.get("", response_model=Page[AnalysisListItem], summary="Your analysis history")
 async def list_analyses(
     auth: VerifiedAuthDep,
     service: AnalysisServiceDep,
@@ -83,7 +85,7 @@ async def list_analyses(
     job_description_id: uuid.UUID | None = None,
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
-) -> Page[AnalysisSummary]:
+) -> Page[AnalysisListItem]:
     items, total = await service.list_page(
         user_id=auth.user.id,
         filters=AnalysisFilters(
@@ -95,7 +97,7 @@ async def list_analyses(
         page_size=page_size,
     )
     return Page(
-        items=[analysis_summary(a) for a in items], page=page, page_size=page_size, total=total
+        items=[analysis_list_item(e) for e in items], page=page, page_size=page_size, total=total
     )
 
 

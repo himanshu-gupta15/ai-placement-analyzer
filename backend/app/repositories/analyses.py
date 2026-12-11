@@ -10,7 +10,15 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Analysis, Recommendation, SkillGap, SkillMatch
+from app.models import (
+    Analysis,
+    JobDescription,
+    Recommendation,
+    Resume,
+    ResumeVersion,
+    SkillGap,
+    SkillMatch,
+)
 from app.models.enums import AnalysisStatus, MatchStatus, Priority, RequirementType
 
 
@@ -29,6 +37,16 @@ class AnalysisFilters:
     status: AnalysisStatus | None = None
     resume_version_id: uuid.UUID | None = None
     job_description_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentNames:
+    """Display names of the documents an analysis used (None once a document is deleted)."""
+
+    resume_title: str | None
+    resume_version_number: int | None
+    job_title: str | None
+    company_name: str | None
 
 
 ACTIVE = (AnalysisStatus.PENDING, AnalysisStatus.PROCESSING)
@@ -89,6 +107,49 @@ class AnalysisRepository:
             .limit(page_size)
         )
         return list(rows.scalars()), int(total)
+
+    async def document_names(
+        self, user_id: uuid.UUID, analysis_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, DocumentNames]:
+        """Titles for a page of analyses; every join is owner-scoped."""
+        if not analysis_ids:
+            return {}
+        rows = await self._session.execute(
+            select(
+                Analysis.id,
+                Resume.title,
+                ResumeVersion.version_number,
+                JobDescription.title,
+                JobDescription.company_name,
+            )
+            .join(
+                ResumeVersion,
+                (ResumeVersion.id == Analysis.resume_version_id)
+                & (ResumeVersion.user_id == user_id),
+                isouter=True,
+            )
+            .join(
+                Resume,
+                (Resume.id == ResumeVersion.resume_id) & (Resume.user_id == user_id),
+                isouter=True,
+            )
+            .join(
+                JobDescription,
+                (JobDescription.id == Analysis.job_description_id)
+                & (JobDescription.user_id == user_id),
+                isouter=True,
+            )
+            .where(Analysis.user_id == user_id, Analysis.id.in_(analysis_ids))
+        )
+        return {
+            row[0]: DocumentNames(
+                resume_title=row[1],
+                resume_version_number=row[2],
+                job_title=row[3],
+                company_name=row[4],
+            )
+            for row in rows.all()
+        }
 
     async def find_by_input(
         self, user_id: uuid.UUID, input_hash: str, statuses: tuple[AnalysisStatus, ...]

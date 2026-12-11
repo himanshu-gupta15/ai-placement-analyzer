@@ -9,6 +9,7 @@ from app.models import Analysis
 from app.schemas.analyses import (
     AnalysisDetailResponse,
     AnalysisDocuments,
+    AnalysisListItem,
     AnalysisSummary,
     ComparedComponent,
     ComparedSkill,
@@ -19,7 +20,7 @@ from app.schemas.analyses import (
     SkillGapResponse,
     SkillMatchResponse,
 )
-from app.services.analyses import AnalysisDetail
+from app.services.analyses import AnalysisDetail, AnalysisListEntry
 
 
 def analysis_summary(analysis: Analysis, *, reused: bool = False) -> AnalysisSummary:
@@ -37,6 +38,19 @@ def analysis_summary(analysis: Analysis, *, reused: bool = False) -> AnalysisSum
         created_at=analysis.created_at,
         completed_at=analysis.completed_at,
         reused=reused,
+    )
+
+
+def analysis_list_item(entry: AnalysisListEntry) -> AnalysisListItem:
+    names = entry.documents
+    return AnalysisListItem(
+        **analysis_summary(entry.analysis).model_dump(),
+        documents=AnalysisDocuments(
+            resume_title=names.resume_title,
+            resume_version_number=names.resume_version_number,
+            job_title=names.job_title,
+            company_name=names.company_name,
+        ),
     )
 
 
