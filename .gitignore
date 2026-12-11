@@ -23,6 +23,8 @@ coverage/
 storage/
 var/
 uploads/
+# ...but not the storage source package (it was ignored by the rule above until Phase 10)
+!/backend/app/storage/
 
 # OS / editors
 .DS_Store
