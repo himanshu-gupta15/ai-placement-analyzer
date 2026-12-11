@@ -5,7 +5,6 @@ Run with:  uvicorn app.main:create_app --factory
 
 from __future__ import annotations
 
-import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -133,9 +132,10 @@ def _add_metrics_route(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/metrics", include_in_schema=False)
     async def metrics_endpoint(request: Request) -> Response:
-        if token:
-            supplied = request.headers.get("authorization", "")
-            if not secrets.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
-                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        if not metrics.bearer_authorized(request.headers.get("authorization"), token):
+            return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        redis = getattr(request.app.state, "redis", None)
+        if redis is not None:
+            await metrics.refresh_queue_metrics(redis, settings.queue_name)
         body, content_type = metrics.render()
         return Response(content=body, media_type=content_type)

@@ -1,8 +1,18 @@
+# Only pyproject.toml, uv.lock, alembic.ini, migrations/ and app/ are copied into the image;
+# everything else stays out of the build context (secrets, caches, local data).
 .venv
-__pycache__
+**/__pycache__
+**/*.pyc
 .pytest_cache
 .mypy_cache
 .ruff_cache
+.coverage
+htmlcov
 tests
+var
 .env
 .env.*
+*.pem
+*.key
+Dockerfile
+.dockerignore

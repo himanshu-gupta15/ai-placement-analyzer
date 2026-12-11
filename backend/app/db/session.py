@@ -33,9 +33,20 @@ logger = get_logger(__name__)
 CONNECT_TIMEOUT_S = 10.0
 
 
+def asyncpg_dsn(database_url: str) -> str:
+    """The URL as a libpq-style DSN for `asyncpg.connect`.
+
+    asyncpg parses libpq query options itself (`sslmode=require`, `sslrootcert=...`),
+    which managed Postgres URLs usually carry; SQLAlchemy's asyncpg dialect would pass
+    them through as unknown keyword arguments. Every engine here therefore connects
+    through `asyncpg.connect(dsn)`.
+    """
+    return make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+
+
 def create_engine(settings: Settings, *, database_url: str | None = None) -> AsyncEngine:
     url = make_url(database_url or settings.database_url)
-    dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
+    dsn = asyncpg_dsn(database_url or settings.database_url)
     server_settings = {
         "application_name": f"apa-{settings.env.value}",
         "statement_timeout": str(settings.db_statement_timeout_ms),

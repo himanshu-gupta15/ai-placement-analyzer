@@ -122,6 +122,14 @@ class Settings(BaseSettings):
     queue_name: str = "apa:queue"
     worker_max_jobs: int = Field(default=10, ge=1)
     worker_job_timeout_s: int = Field(default=600, ge=10)
+    # On SIGTERM the worker stops taking jobs and lets running ones finish for this long
+    # before cancelling them (cancelled jobs are retried). Keep it below the platform's
+    # stop timeout (docker compose: stop_grace_period).
+    worker_shutdown_grace_s: int = Field(default=25, ge=0, le=3600)
+    # Optional Prometheus endpoint served by the worker process (unset: disabled).
+    # Protected by METRICS_TOKEN like the API's /metrics; expose it on a private network only.
+    worker_metrics_port: int | None = Field(default=None, ge=1, le=65535)
+    worker_metrics_host: str = "0.0.0.0"  # noqa: S104 - container-internal listener
 
     # --- LLM ---
     llm_provider: LLMProvider = LLMProvider.OPENAI
@@ -273,6 +281,7 @@ class Settings(BaseSettings):
         "s3_region",
         "s3_access_key_id",
         "s3_secret_access_key",
+        "worker_metrics_port",
         mode="before",
     )
     @classmethod

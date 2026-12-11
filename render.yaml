@@ -1,0 +1,154 @@
+# Render Blueprint for the backend: API, worker, PostgreSQL (pgvector), Key Value (Redis).
+# The frontend runs on Vercel (frontend/vercel.json). Step-by-step: docs/DEPLOYMENT.md.
+#
+# Values marked `sync: false` are entered in the Render dashboard when the Blueprint is
+# first applied; nothing secret is stored in this file. Plans and region are starting
+# points: change them to fit expected load.
+#
+# Deploys are triggered by .github/workflows/deploy.yml after CI passes (autoDeploy is
+# off), so an untested commit never reaches production.
+
+previews:
+  generation: off
+
+services:
+  - type: web
+    name: apa-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    region: oregon
+    plan: starter
+    autoDeploy: false
+    # Migrations run before the new version takes traffic; a failure aborts the deploy
+    # and the previous version keeps serving.
+    preDeployCommand: alembic upgrade head
+    # 200 for ok/degraded, 503 when the database, schema or pgvector is not usable.
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - fromGroup: apa-backend
+      - key: DATABASE_URL
+        fromDatabase:
+          name: apa-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: apa-redis
+          property: connectionString
+
+  - type: worker
+    name: apa-worker
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: arq app.tasks.worker.WorkerSettings
+    region: oregon
+    plan: starter
+    autoDeploy: false
+    envVars:
+      - fromGroup: apa-backend
+      - key: DATABASE_URL
+        fromDatabase:
+          name: apa-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: apa-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: apa-redis
+    region: oregon
+    plan: starter
+    # Queue and rate-limit data must never be evicted.
+    maxmemoryPolicy: noeviction
+    # Private network only.
+    ipAllowList: []
+
+databases:
+  - name: apa-db
+    databaseName: placement_analyzer
+    user: apa
+    region: oregon
+    plan: basic-1gb
+    postgresMajorVersion: "16"
+    # Private network only; add CIDRs here to allow an admin host.
+    ipAllowList: []
+
+envVarGroups:
+  - name: apa-backend
+    envVars:
+      - key: ENV
+        value: production
+      - key: LOG_JSON
+        value: "true"
+      - key: LOG_LEVEL
+        value: INFO
+      # The public site, e.g. https://app.example.com (Vercel domain). Used for CORS and
+      # in email links. Must be https.
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # Render's proxy sets X-Forwarded-For; trust it so per-IP rate limits see clients.
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      # Generated once by Render (base64, 256 bits); shared by API and worker.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      # --- AI providers (choose openai or gemini; see .env.example for models)
+      - key: LLM_PROVIDER
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        sync: false
+      - key: EMBEDDING_MODEL
+        sync: false
+      - key: EMBEDDING_DIM
+        sync: false
+      - key: RETRIEVAL_MIN_SIMILARITY
+        value: "0.3"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      # --- File storage: Render services don't share disks, so the API and the worker
+      # need S3-compatible object storage (AWS S3, Cloudflare R2, MinIO, ...).
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      # --- Outgoing email (any SMTP provider; production requires TLS)
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_STARTTLS
+        value: "true"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false

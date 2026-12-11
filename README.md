@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 9 of 10 is complete: every feature is usable through the UI, and the system has been audited and hardened ([docs/SECURITY.md](docs/SECURITY.md)). Deployment comes next; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md). Roadmaps, questions, mock interviews and reports: [docs/ADVANCED_AI_FEATURES.md](docs/ADVANCED_AI_FEATURES.md).
+**Status:** all 10 phases are complete. Every feature is usable through the UI, the system has been audited and hardened ([docs/SECURITY.md](docs/SECURITY.md)), and it ships with production images, CI and deployment configuration ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). It has not been deployed to a live environment yet, and real OpenAI/Gemini calls are still to be verified with real keys ([docs/TESTING.md](docs/TESTING.md)). API reference: [docs/API.md](docs/API.md). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md). Roadmaps, questions, mock interviews and reports: [docs/ADVANCED_AI_FEATURES.md](docs/ADVANCED_AI_FEATURES.md).
 
 ## Architecture at a glance
 
@@ -33,23 +33,27 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ```bash
 cp .env.example .env            # fake AI providers by default: no API keys needed
 # replace the JWT_SECRET_KEY placeholder (production refuses it), e.g. with: python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
-docker compose up -d --build    # db, redis, mailpit, migrate (one-shot), backend, worker
+docker compose up -d --build --wait   # db, redis, mailpit, migrate (one-shot), backend, worker, frontend
 curl localhost:8000/api/v1/health/ready
 ```
 
 | Service | URL / port (host) |
 |---|---|
+| Web app | http://localhost:3000 |
 | API | http://localhost:8000 (docs: http://localhost:8000/api/docs) |
+| Worker metrics | http://localhost:9101/metrics |
 | PostgreSQL | `localhost:5434` |
 | Redis | `localhost:6381` |
 | Mailpit (dev mail inbox) | http://localhost:8026 |
 
-Host ports are configurable in `.env` (`POSTGRES_HOST_PORT`, `REDIS_HOST_PORT`, `MAILPIT_*`). They are bound to `127.0.0.1` only.
+Host ports are configurable in `.env` (`POSTGRES_HOST_PORT`, `REDIS_HOST_PORT`, `MAILPIT_*`, `WORKER_METRICS_HOST_PORT`). They are bound to `127.0.0.1` only. The backend and frontend containers are built from the same production Dockerfiles used for deployment (non-root, no dev dependencies).
 
 ## Frontend
 
+Compose already serves a production build on :3000. For hot reload, stop that container and run the dev server:
+
 ```bash
-docker compose up -d --build      # the API must be running on :8000
+docker compose up -d --build && docker compose stop frontend   # the API must be running on :8000
 cd frontend
 npm ci
 npm run dev                       # http://localhost:3000
@@ -83,7 +87,7 @@ Settings are read from environment variables, or from `.env` in `backend/` or th
 
 ### Using a real LLM
 
-Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `GOOGLE_API_KEY`) in `.env`, and the same for `EMBEDDING_*` (embeddings can also use `huggingface` with `HUGGINGFACE_API_KEY`). Retune `RETRIEVAL_MIN_SIMILARITY` for the model ([docs/RAG.md §4](docs/RAG.md#4-retrieval)). Keys are only ever read by the backend; never put them in frontend env files. With `LLM_PROVIDER=fake`, document extraction uses a deterministic rule-based extractor, so the whole pipeline runs offline.
+Set `LLM_PROVIDER=openai` (or `gemini`), `LLM_MODEL`, and `OPENAI_API_KEY` (or `GOOGLE_API_KEY`) in `.env`, and the same for `EMBEDDING_*` (embeddings can also use `huggingface` with `HUGGINGFACE_API_KEY`). Retune `RETRIEVAL_MIN_SIMILARITY` for the model ([docs/RAG.md §4](docs/RAG.md#4-retrieval)). Keys are only ever read by the backend; never put them in frontend env files. With `LLM_PROVIDER=fake`, document extraction uses a deterministic rule-based extractor, so the whole pipeline runs offline. Then run `cd backend && uv run python -m scripts.provider_smoke` to check the keys and models with one real call. For Gemini prefer `gemini-3.5-flash`: the installed client reroutes `gemini-2.5-*` to fixed-sampling models ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ### Documents in development
 
@@ -168,10 +172,12 @@ uv run mypy app                   # strict
 ```
 
 - Integration tests use `TEST_DATABASE_URL` (a database whose name must contain `test`; the schema is dropped and rebuilt) and `TEST_REDIS_URL` (Redis DB 15, which is flushed).
-- Without those services, the integration tests are **skipped**. Set `REQUIRE_INTEGRATION=1` to make them fail instead; CI will set this.
+- Without those services, the integration tests are **skipped**. Set `REQUIRE_INTEGRATION=1` to make them fail instead; CI sets it, and runs with `-W error`.
 - Auth tests send real email through a real ARQ worker into Mailpit (`TEST_MAILPIT_URL`) and read the links back from its API.
 - Frontend: `cd frontend && npm test` (unit and component tests) and `npm run test:e2e` (the whole workflow through the UI against the Docker stack, including email verification through Mailpit).
-- AI providers are always faked in tests, so no API keys are needed. Document tests use realistic PDF/DOCX fixtures (`tests/fixtures/documents/`, regenerated by `uv run python -m tests.fixtures.documents.generate`), and S3 tests run against an in-process moto server.
+- Acceptance: `uv run python scripts/acceptance.py --compose-dir ..` runs the 28-step workflow plus isolation checks against the Docker stack (local hosts only).
+- AI providers are always faked in tests, so no API keys are needed. Provider contract tests run the real OpenAI/Gemini client code against a local stub; `uv run python -m scripts.provider_smoke` checks real keys by hand. Document tests use realistic PDF/DOCX fixtures (`tests/fixtures/documents/`, regenerated by `uv run python -m tests.fixtures.documents.generate`), and S3 tests run against an in-process moto server.
+- Full guide and the latest results: [docs/TESTING.md](docs/TESTING.md).
 
 ## Operational CLI
 
@@ -199,18 +205,22 @@ backend/
     repositories/ data access (users, tokens, resumes, jobs, processing state, file deletions, chunks, indexing state)
     ai/           analysis config, extraction, evidence verification, embeddings, rag/, skills/ (taxonomy),
                   analysis/ (matching, profile, gaps, narrative), scoring/ (engine), graphs/ (LangGraph analysis)
-    tasks/        ARQ worker, queue, jobs
+    tasks/        ARQ worker, queue, jobs, job instrumentation, worker metrics server
     cli.py        operational commands
   migrations/     Alembic
+  scripts/        acceptance.py (28-step acceptance run), provider_smoke.py (real AI provider check)
   tests/          unit/ and integration/
+  Dockerfile      production image for the API, worker and migrations
 frontend/
   src/app/        (marketing) landing, (auth) pages, (app) pages; layout.tsx, globals.css
   src/components/ ui/ (shadcn), app/ (shell, shared), charts/, and one folder per feature
   src/lib/api/    client.ts (the only fetch code), endpoints.ts, generated schema.d.ts, types.ts
   src/proxy.ts    optimistic redirect to /login for protected routes
   e2e/            Playwright workflow test
-docs/             ARCHITECTURE.md, AUTH.md, DOCUMENT_PROCESSING.md, EMBEDDINGS.md, RAG.md, SCORING.md, ANALYSIS.md, ADVANCED_AI_FEATURES.md
-docker-compose.yml, .env.example
+  Dockerfile, vercel.json
+.github/          workflows/ci.yml (PR checks), workflows/deploy.yml (gated production deploy), scripts/, dependabot.yml
+docs/             ARCHITECTURE, API, AUTH, DOCUMENT_PROCESSING, EMBEDDINGS, RAG, SCORING, ANALYSIS, ADVANCED_AI_FEATURES, SECURITY, TESTING, DEPLOYMENT
+docker-compose.yml, .env.example, render.yaml (Render Blueprint)
 ```
 
 ## Security notes

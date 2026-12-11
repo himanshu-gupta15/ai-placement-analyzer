@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+import sys
 import uuid
+from collections.abc import Iterator
+from types import ModuleType
 from typing import Any
 
 import httpx
@@ -16,9 +20,34 @@ from langchain_core.outputs import ChatGeneration, LLMResult
 from app.ai.providers import create_chat_model
 from app.ai.telemetry import LLMTelemetry, token_usage
 from app.core import metrics
-from app.core.config import ConfigurationError
+from app.core.config import ConfigurationError, get_settings
 from app.main import create_app
-from tests.conftest import PRODUCTION_OVERRIDES, make_settings
+from tests.conftest import PRODUCTION_OVERRIDES, TEST_ENV, make_settings
+
+WORKER_MODULE = "app.tasks.worker"
+
+
+@pytest.fixture
+def worker(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
+    """The worker module, which reads settings when imported.
+
+    Unit tests have no .env (CI): give the import a test environment, and un-import the
+    module afterwards so integration tests import it again with their own settings.
+    """
+    imported_before = WORKER_MODULE in sys.modules
+    if not imported_before:
+        env = {
+            **TEST_ENV,
+            "DATABASE_URL": "postgresql+asyncpg://user:pass@127.0.0.1:1/unit",
+            "REDIS_URL": "redis://127.0.0.1:1/0",
+        }
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        get_settings.cache_clear()
+    yield importlib.import_module(WORKER_MODULE)
+    if not imported_before:
+        sys.modules.pop(WORKER_MODULE, None)
+        get_settings.cache_clear()
 
 
 def _value(name: str, labels: dict[str, str] | None = None) -> float:
@@ -177,14 +206,151 @@ def test_real_chat_models_carry_telemetry_and_an_output_cap() -> None:
 # ------------------------------------------------------------------ worker job context
 
 
-async def test_worker_binds_job_id_for_the_duration_of_a_job() -> None:
-    # Imported here: the worker module reads settings at import time (see test_worker.py).
-    from app.tasks.worker import WorkerSettings, on_job_end, on_job_start
-
-    assert WorkerSettings.on_job_start is on_job_start
-    assert WorkerSettings.on_job_end is on_job_end
-    await on_job_start({"job_id": "job-9", "job_try": 2})
+async def test_worker_binds_job_id_for_the_duration_of_a_job(worker: ModuleType) -> None:
+    assert worker.WorkerSettings.on_job_start is worker.on_job_start
+    assert worker.WorkerSettings.on_job_end is worker.on_job_end
+    await worker.on_job_start({"job_id": "job-9", "job_try": 2})
     assert structlog.contextvars.get_contextvars() == {"job_id": "job-9", "job_try": 2}
-    await on_job_end({"job_id": "job-9"})
+    await worker.on_job_end({"job_id": "job-9"})
     assert "job_id" not in structlog.contextvars.get_contextvars()
     assert "job_try" not in structlog.contextvars.get_contextvars()
+
+
+# ------------------------------------------------------------------ worker metrics
+
+
+async def test_instrumented_jobs_record_outcome_and_keep_their_name() -> None:
+    import asyncio
+
+    from arq import Retry
+
+    from app.tasks.instrumentation import instrumented
+
+    async def sample_job(ctx: dict[str, Any], mode: str) -> str:
+        if mode == "error":
+            raise ValueError("boom")
+        if mode == "retry":
+            raise Retry(defer=1)
+        if mode == "cancel":
+            raise asyncio.CancelledError
+        return "done"
+
+    wrapped = instrumented(sample_job)
+    assert wrapped.__name__ == "sample_job" and wrapped.__qualname__ == sample_job.__qualname__
+    before = {
+        o: _value("worker_jobs_total", {"function": "sample_job", "outcome": o})
+        for o in ("ok", "error", "retry", "cancelled")
+    }
+    runs_before = _value("worker_job_duration_seconds_count", {"function": "sample_job"})
+
+    assert await wrapped({}, "ok") == "done"
+    with pytest.raises(ValueError, match="boom"):
+        await wrapped({}, "error")
+    with pytest.raises(Retry):
+        await wrapped({}, "retry")
+    with pytest.raises(asyncio.CancelledError):
+        await wrapped({}, "cancel")
+
+    for outcome in before:
+        labels = {"function": "sample_job", "outcome": outcome}
+        assert _value("worker_jobs_total", labels) == before[outcome] + 1
+    assert _value("worker_job_duration_seconds_count", {"function": "sample_job"}) == (
+        runs_before + 4
+    )
+
+
+def test_every_worker_job_is_instrumented_and_shutdown_drains_jobs(worker: ModuleType) -> None:
+    from arq.worker import func
+
+    WorkerSettings, settings = worker.WorkerSettings, worker._settings
+    names = {func(f).name for f in WorkerSettings.functions}
+    assert names == {
+        "purge_expired_tokens",
+        "send_email",
+        "process_document",
+        "index_document",
+        "recover_stalled_documents",
+        "purge_deleted_files",
+        "run_analysis",
+        "recover_analyses",
+    }
+    assert all(hasattr(f, "__wrapped__") for f in WorkerSettings.functions)
+    assert all(hasattr(c.coroutine, "__wrapped__") for c in WorkerSettings.cron_jobs)
+    assert WorkerSettings.job_completion_wait == settings.worker_shutdown_grace_s > 0
+
+
+class _FakeRedis:
+    def __init__(self, depth: int = 0, alive: bool = True, fail: bool = False) -> None:
+        self.depth, self.alive, self.fail = depth, alive, fail
+
+    async def zcard(self, key: str) -> int:
+        if self.fail:
+            raise ConnectionError("down")
+        return self.depth
+
+    async def exists(self, key: str) -> int:
+        return int(self.alive)
+
+
+async def test_queue_metrics_read_depth_and_heartbeat_and_survive_redis_failure() -> None:
+    import math
+
+    await metrics.refresh_queue_metrics(_FakeRedis(depth=7, alive=True), "q")  # type: ignore[arg-type]
+    assert _value("worker_queue_depth") == 7 and _value("worker_heartbeat_ok") == 1
+    await metrics.refresh_queue_metrics(_FakeRedis(alive=False), "q")  # type: ignore[arg-type]
+    assert _value("worker_heartbeat_ok") == 0
+    await metrics.refresh_queue_metrics(_FakeRedis(fail=True), "q")  # type: ignore[arg-type]
+    assert math.isnan(metrics.REGISTRY.get_sample_value("worker_queue_depth") or 0.0)
+    assert _value("worker_heartbeat_ok") == 0
+
+
+def test_bearer_check() -> None:
+    assert metrics.bearer_authorized(None, None)
+    assert metrics.bearer_authorized("Bearer t0k", "t0k")
+    assert not metrics.bearer_authorized("Bearer wrong", "t0k")
+    assert not metrics.bearer_authorized(None, "t0k")
+
+
+def test_worker_metrics_server_is_off_unless_a_port_is_set() -> None:
+    from app.tasks.metrics_server import create_metrics_server
+
+    redis = _FakeRedis()
+    assert create_metrics_server(make_settings(), redis) is None  # type: ignore[arg-type]
+    assert make_settings(worker_metrics_port="").worker_metrics_port is None
+    assert (
+        create_metrics_server(
+            make_settings(worker_metrics_port=9101, metrics_enabled=False),
+            redis,  # type: ignore[arg-type]
+        )
+        is None
+    )
+
+
+async def test_worker_metrics_server_serves_metrics_behind_the_token() -> None:
+    import socket
+
+    from app.tasks.metrics_server import create_metrics_server
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    settings = make_settings(
+        worker_metrics_port=port, worker_metrics_host="127.0.0.1", metrics_token="worker-scrape"
+    )
+    server = create_metrics_server(settings, _FakeRedis(depth=3))  # type: ignore[arg-type]
+    assert server is not None
+    await server.start()
+    try:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            denied = await client.get("/metrics")
+            assert denied.status_code == 401
+            assert denied.headers["www-authenticate"] == "Bearer"
+            assert "server" not in denied.headers
+            ok = await client.get("/metrics", headers={"Authorization": "Bearer worker-scrape"})
+            assert ok.status_code == 200
+            assert "worker_queue_depth 3.0" in ok.text
+            assert "worker_jobs_total" in ok.text
+    finally:
+        await server.stop()
+    with socket.socket() as sock:  # the port is released on stop
+        sock.bind(("127.0.0.1", port))

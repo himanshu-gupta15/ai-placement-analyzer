@@ -1,6 +1,6 @@
 # AI Placement Analyzer — Architecture
 
-Status: Phases 1–9 complete (backend through advanced AI features, and the Next.js frontend). Sections describing later features name the phase that builds them.
+Status: Phases 1–10 complete (backend, advanced AI features, the Next.js frontend, hardening, and production deployment readiness). The application has not yet been deployed to a live environment; see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 1. Goals and non-goals
 
@@ -216,63 +216,9 @@ Base path `/api/v1`. OpenAPI docs are served at `/api/docs` only when `ENV != pr
 ```json
 { "error": { "code": "RESUME_SCANNED_PDF", "message": "This PDF looks like a scanned image…", "details": {...}, "request_id": "…" } }
 ```
-Error codes are a stable enum shared with the frontend (`types/errors.ts`). Responses never include stack traces or provider error text.
+Error codes are a stable enum ([API.md](API.md#errors)). Responses never include stack traces or provider error text.
 
-| Method | Path | Notes |
-|---|---|---|
-| POST | /auth/register | 202 with the same message whether or not the email exists; sends a verification email (or an "account exists" notice); does not log in; rate limited |
-| POST | /auth/login | Sets `access_token` (15 min, path `/api`), `refresh_token` (path `/api/v1/auth`, SameSite=Strict) and `csrf_token` cookies; per-IP limit plus per-email lockout |
-| POST | /auth/refresh | Rotation and reuse detection; new cookies |
-| POST | /auth/logout · /auth/logout-all | Revokes this session or every session, and clears cookies |
-| POST | /auth/verify-email · /auth/resend-verification | Single-use 24 h token |
-| POST | /auth/forgot-password | Always 202 |
-| POST | /auth/reset-password | Single-use 30 min token; revokes all sessions |
-| GET/PATCH | /users/me | Profile and theme |
-| POST | /users/me/change-password | Requires the current password; revokes other sessions and reissues this one |
-| DELETE | /users/me | Requires the password; deletes the account, all documents and embeddings, and every stored file (via the deletion outbox) |
-| GET | /users/me/sessions | Active sessions (device, IP, start and last activity), the current one marked (Phase 8) |
-| DELETE | /users/me/sessions/{id} | Signs out another session immediately; 400 for the current one (use logout), 404 if not yours |
-| POST | /resumes | multipart `file` (+ optional `title`); **202** with the new version in `uploaded`/`pending`; processing continues in the worker; 409 `DUPLICATE_DOCUMENT` on an identical file; 413/415/422 with a specific code on bad files |
-| POST | /resumes/{id}/versions | multipart; adds a version and makes it current |
-| GET | /resumes | Paginated, with the current version's processing state |
-| GET / PATCH / DELETE | /resumes/{id} | With versions · rename · delete (all versions and files; 409 `DOCUMENT_IN_USE` if analyses depend on it) |
-| GET | /resumes/{id}/versions/{vid} | Processing state, sections, verified extraction, page map; `?include_text=true` adds the normalized text |
-| GET | /resumes/{id}/versions/{vid}/file | Original file, owner only, always `attachment`, `no-store`, `nosniff`, sandbox CSP |
-| POST | /resumes/{id}/versions/{vid}/retry | Only from a retryable `failed` state |
-| DELETE | /resumes/{id}/versions/{vid} | 409 if it is the only version |
-| POST | /jobs | JSON paste `{text, title?, company_name?}`; 202 |
-| POST | /jobs/upload | multipart PDF/DOCX; 202 |
-| GET | /jobs · /jobs/{id} | `?q=` filters by title or company; detail includes requirements with evidence |
-| PATCH | /jobs/{id} | Title, company, location, experience level |
-| PUT | /jobs/{id}/requirements | Review/edit after extraction: replaces the list; edited rows become `user_edited`, new ones `user_added`, omitted ones are soft-deleted; bumps `requirements_revision`; 409 `DOCUMENT_NOT_READY` before completion |
-| POST | /jobs/{id}/retry · GET /jobs/{id}/file · DELETE /jobs/{id} | As for resumes |
-| POST | /analyses | `{resume_version_id, job_description_id, force?}` plus `Idempotency-Key` header; 202 `{id, status}`; 200 with the existing analysis if the same input was already completed |
-| GET | /analyses | Paginated; filter by status. Each item includes `documents` (resume title and version, job title, company), joined with owner-scoped SQL |
-| GET | /analyses/{id} | Status, progress step, and full results when completed |
-| POST | /analyses/{id}/retry | Only from `failed`; resumes from the checkpoint |
-| POST | /analyses/{id}/rerun | A fresh analysis of the same documents |
-| GET | /analyses/compare?ids= | 2 to 5 completed analyses side by side |
-| DELETE | /analyses/{id} | 409 while processing |
-| GET | /analyses/{id}/report | `format=md\|json\|pdf`; PDF includes gaps, roadmap and practice questions |
-| GET | /analyses/{id}/skill-gaps | Gaps grouped by type with job evidence, current resume evidence, official-doc resources, project ideas and estimated hours |
-| GET | /analyses/{id}/skill-gaps/report | Skill-gap PDF |
-| POST | /roadmaps | `{analysis_id, title?}`; 201, or 200 with the existing roadmap for that analysis |
-| GET | /roadmaps · /roadmaps/{id} | With per-level progress and remaining estimated hours |
-| POST | /roadmaps/{id}/milestones | Add your own; 409 `DUPLICATE_MILESTONE` |
-| PATCH / DELETE | /roadmaps/{id}/milestones/{mid} | Complete, reopen, rename, notes, hours |
-| GET / DELETE | /roadmaps/{id}/report · /roadmaps/{id} | PDF · delete |
-| GET | /interviews/categories | The 19 categories |
-| POST | /interviews/questions/generate | `{analysis_id, categories?, difficulty?, count}`; 201 with `created`, `sources`, `degraded` |
-| GET | /interviews/questions | Filter by analysis, categories, difficulty, saved, completed, text; paginated with counts |
-| PATCH / DELETE | /interviews/questions/{id} | `is_saved`, `is_completed` · remove |
-| POST | /interviews/sessions | `{analysis_id?, target_role?, category?, difficulty, duration_minutes}`; first question |
-| GET | /interviews/sessions · /sessions/{id} | History (filter by status, category) · current question, answers, feedback, summary |
-| POST | /interviews/sessions/{id}/responses/{rid}/answer · /skip · /retry-evaluation | One question at a time; 409 on any out-of-order transition |
-| POST | /interviews/sessions/{id}/finish | Ends now; unanswered questions are not scored |
-| GET | /interviews/sessions/compare?ids= · /interviews/analytics | 2–5 completed sessions · progress over time |
-| GET / DELETE | /interviews/sessions/{id}/report · /interviews/sessions/{id} | PDF · delete |
-| GET | /dashboard/summary | Counts, average score, recent analyses, and activity, all computed from real rows (Phase 8) |
-| GET | /health/live · /health/ready | `ready` checks the DB, Redis, and the pgvector extension |
+The full endpoint list, status codes, error codes and rate limits are in [API.md](API.md).
 
 Full auth contract (cookies, CSRF header, error codes, frontend refresh flow): [AUTH.md](AUTH.md).
 
@@ -410,8 +356,9 @@ Full audit: [SECURITY.md](SECURITY.md).
 
 - **Request and job IDs.** Every API request gets an `X-Request-ID` (an incoming one is kept only if it is a safe token), bound into every log line and returned in error bodies. Worker jobs bind `job_id` and `job_try` through ARQ's `on_job_start` and `on_job_end` hooks; each job is its own asyncio task, so concurrent jobs never mix IDs.
 - **LLM telemetry.** One LangChain callback (`app/ai/telemetry.py`) is attached to every chat model, so extraction, narratives, questions, evaluation and follow-ups are all covered. It logs `llm_call` with model, outcome, latency and input/output tokens (from the provider's usage data), and never prompt or output text; errors are logged by type only.
-- **Metrics.** `GET /metrics` (Prometheus text, outside `/api` so the frontend never proxies it) exposes `http_requests_total` and `http_request_duration_seconds` by route *template* (bounded labels), `unhandled_errors_total`, and `llm_calls_total`, `llm_call_duration_seconds` and `llm_tokens_total` per model. `METRICS_TOKEN` (Bearer) is required in production. Worker metrics live in its logs, because the worker serves no HTTP.
-- **Error monitoring.** Unhandled exceptions return a generic 500 with the request ID, are logged with the traceback (`unhandled_error`), and are counted in `unhandled_errors_total`. Alert on that counter and on `llm_calls_total{outcome="error"}`. No third-party error tracker is integrated.
+- **Metrics.** `GET /metrics` (Prometheus text, outside `/api` so the frontend never proxies it) exposes `http_requests_total` and `http_request_duration_seconds` by route *template* (bounded labels), `unhandled_errors_total`, and `llm_calls_total`, `llm_call_duration_seconds` and `llm_tokens_total` per model. `METRICS_TOKEN` (Bearer) is required in production. Both `/metrics` endpoints also report `worker_queue_depth` and `worker_heartbeat_ok`, read from Redis on each scrape.
+- **Worker metrics (Phase 10).** LLM calls happen in the worker, so its counters would never reach the API's `/metrics`. When `WORKER_METRICS_PORT` is set, the worker serves its own `/metrics` (same Bearer token) from an embedded uvicorn server that leaves signal handling to ARQ. Every job is wrapped by `app/tasks/instrumentation.py`, which records `worker_jobs_total{function,outcome}` (ok, error, retry, cancelled) and `worker_job_duration_seconds`, and re-raises unchanged so ARQ's retry logic is untouched. The worker also drains in-flight jobs for `WORKER_SHUTDOWN_GRACE_S` on SIGTERM. Where the platform cannot scrape a worker (for example a Render background worker), the job logs and the API's queue gauges remain the signal.
+- **Error monitoring.** Unhandled exceptions return a generic 500 with the request ID, are logged with the traceback (`unhandled_error`), and are counted in `unhandled_errors_total`. Alert on that counter and on `llm_calls_total{outcome="error"}`. No third-party error tracker is integrated; [DEPLOYMENT.md](DEPLOYMENT.md) describes how to add one as an optional, configurable integration.
 - **Health.** `/health/live` checks the process; `/health/ready` checks the DB, schema revision, pgvector, the vector index, Redis, the worker heartbeat and storage. Required parts failing give 503; optional ones give `degraded` with 200.
 - **Failure behaviour, checked live on the Docker stack:**
   - With Redis stopped, readiness reports `degraded`, and login and API calls keep working with local rate-limit counters. It recovers on restart.
@@ -459,7 +406,9 @@ Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScri
 - **Graph tests:** each node in isolation, using `FakeChatModel` (structured responses from fixtures) and deterministic hash-based fake embeddings; conditional routing for degraded and failed paths; retry-then-fallback; output-validation failure.
 - **Integration tests:** real Postgres with pgvector (docker locally, a service container in CI), httpx `AsyncClient` against the app, running the full pipeline from upload through analysis with fake providers. They cover cross-user isolation for every endpoint and in vector search, concurrent duplicate analysis requests, and refresh-token reuse detection.
 - **Frontend tests:** Vitest with Testing Library (`npm test`): the API client (CSRF header, single-flight refresh, session-ended handling, timeouts, network errors, error parsing), error copy, validation and safe redirects, the login form, the dropzone, confirmation dialogs, link sanitising and requirement limits. Playwright (`npm run test:e2e`) drives the whole workflow through the UI against the Docker stack, from registration and email verification to account deletion.
-- **CI:** lint (ruff, mypy, eslint, tsc), then backend and frontend tests, then Docker builds.
+- **Provider contract tests:** the real OpenAI and Gemini client code against a local HTTP stub (structured output, invalid output, retries, auth errors, embedding size). A manual smoke script checks real keys.
+- **Acceptance:** `backend/scripts/acceptance.py` runs the 28-step workflow and cross-user isolation checks against the Docker stack and verifies results in the database.
+- **CI** (`.github/workflows/ci.yml`): backend (ruff, format, mypy, migration round-trip, pytest `-W error` with real services, pip-audit), frontend (eslint, tsc, Vitest, build, npm audit), Docker image builds with non-root and unsafe-config checks, then the full Compose stack with the acceptance script and Playwright. Details and latest results: [TESTING.md](TESTING.md).
 
 ## 14. Development roadmap
 
@@ -474,9 +423,18 @@ Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScri
 | 7 ✅ | Skill-gap report, learning roadmaps, question library (19 categories), mock interviews with per-criterion feedback, interview analytics, PDF reports | AI unit tests with scripted LLMs; API, transition, concurrency, outage, injection, isolation and PDF integration tests |
 | 8 ✅ | Frontend: design system, landing page, auth, dashboard, documents, analyses, roadmaps, question library, mock interviews, settings, all wired to real APIs | Vitest suite; Playwright end-to-end workflow against Docker |
 | 9 ✅ | Hardening: security audit ([SECURITY.md](SECURITY.md)), API CSP/HSTS, metrics, LLM telemetry, job IDs, output-token cap, failure and performance checks, responsive check | Full test run; live failure checks; measured latencies |
-| 10 | Production Dockerfiles, compose profiles, CI workflow, DEPLOYMENT.md | CI green, `docker compose up` |
+| 10 ✅ | Multi-stage non-root images (API/worker/migrations, frontend), full Compose stack, worker metrics and graceful drain, CI and gated deploy workflows, Render Blueprint, Vercel config, provider contract tests, acceptance script, [DEPLOYMENT.md](DEPLOYMENT.md), [API.md](API.md), [TESTING.md](TESTING.md) | Full regression (655 backend, 39 frontend tests); acceptance 30/30 and Playwright 2/2 against the Docker stack; backup/restore drill. Not yet verified: a live deployment, real OpenAI/Gemini calls, CI on GitHub |
 
 ## 15. Local environment notes
 
 - The host's Postgres (5432) has no pgvector, and ports 5433 and 6380 are used by other local containers. Compose therefore publishes Postgres on **5434**, Redis on **6381** and Mailpit on **8026/1026**, all bound to 127.0.0.1 and configurable in `.env`.
 - Live LLM calls need `OPENAI_API_KEY` or `GOOGLE_API_KEY`. All automated tests run without keys, using fake providers.
+- The full Compose stack also serves the production frontend on **3000** and the worker's metrics on **9101**.
+
+## 16. Deployment
+
+Production topology, managed services, environment variables, migrations, backups, monitoring and the go-live checklist: [DEPLOYMENT.md](DEPLOYMENT.md). In short:
+
+- The frontend is deployed to Vercel. The API and the worker run as two Render services from the same backend image, with migrations as the API's pre-deploy command. Postgres with pgvector, Redis (`noeviction`), S3 and SMTP are managed services.
+- Deploys run only from `main`, after CI passes, in a protected GitHub environment. The workflow skips with a warning when its secrets are absent, so it never deploys with placeholder credentials.
+- Schema changes follow expand/contract so that the old release keeps working while the migration runs.

@@ -263,3 +263,11 @@ Each LLM call is capped at `LLM_TIMEOUT_S × (LLM_MAX_RETRIES + 1) + 10` seconds
   - evaluator outage and retry, invalid LLM evaluation, prompt injection, interrupted sessions, running out of questions;
   - cross-user access on every endpoint, authentication and CSRF, PDF failure, report rate limiting.
 - `tests/integration/test_migrations.py` checks every model CHECK constraint exists by name (`alembic check` doesn't compare them), plus the 0006 objects.
+
+## 10. Real AI providers
+
+Question generation, answer evaluation, follow-ups and analysis narratives use the configured `LLM_PROVIDER` (`openai` or `gemini`). Embeddings use `EMBEDDING_PROVIDER`. Roadmaps and skill-gap reports never call an LLM, and neither does the score.
+
+- **Models.** For Gemini, prefer `gemini-3.5-flash`. The installed `langchain-google-genai` reroutes `gemini-2.5-flash` and `gemini-2.5-pro` to newer models that use fixed sampling. For those models the backend sends no temperature (logged as `llm_fixed_sampling`), so their output is less repeatable. Scores are unaffected, because they never depend on model output.
+- **Contract tests.** `tests/unit/test_provider_contracts.py` runs the real OpenAI and Gemini client code against a local stub. It covers structured output, rejection of invalid output, retries on 429, immediate failure on 401 without leaking the key, and embedding sizes.
+- **Manual check.** `uv run python -m scripts.provider_smoke` makes one real extraction and one embedding call with the configured keys. **Status: not yet run against real providers**, because no keys were available in Phase 10. Steps and expected output: [DEPLOYMENT.md](DEPLOYMENT.md#real-ai-provider-verification).

@@ -1,0 +1,115 @@
+# Production deployment. Runs only after the CI workflow succeeded for a push to main
+# (or by hand, from main). It deploys exactly the commit CI tested:
+#
+#   1. API on Render    (its pre-deploy command runs `alembic upgrade head` first)
+#   2. worker on Render
+#   3. frontend on Vercel (prebuilt from the same commit)
+#   4. smoke check of the public URL
+#
+# Everything comes from the GitHub environment `production` (Settings → Environments):
+# protect it with required reviewers so each deploy is approved. Until all of the
+# values below exist the job does nothing but print which are missing: it never
+# deploys with placeholder credentials. Setup: docs/DEPLOYMENT.md.
+#
+#   secrets: RENDER_API_KEY, VERCEL_TOKEN
+#   variables: RENDER_API_SERVICE_ID, RENDER_WORKER_SERVICE_ID,
+#              VERCEL_ORG_ID, VERCEL_PROJECT_ID, PRODUCTION_URL
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      RENDER_API_SERVICE_ID: ${{ vars.RENDER_API_SERVICE_ID }}
+      RENDER_WORKER_SERVICE_ID: ${{ vars.RENDER_WORKER_SERVICE_ID }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      VERCEL_CLI: vercel@69.0.0
+    steps:
+      - name: Check that deployment is configured
+        id: config
+        run: |
+          missing=()
+          for name in RENDER_API_KEY VERCEL_TOKEN RENDER_API_SERVICE_ID RENDER_WORKER_SERVICE_ID \
+                      VERCEL_ORG_ID VERCEL_PROJECT_ID PRODUCTION_URL; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::Deployment skipped: the production environment is missing ${missing[*]} (docs/DEPLOYMENT.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.config.outputs.ready == 'true'
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Deploy the API (migrations run as its pre-deploy step)
+        if: steps.config.outputs.ready == 'true'
+        run: .github/scripts/render-deploy.sh "$RENDER_API_SERVICE_ID" "$COMMIT"
+
+      - name: Deploy the worker
+        if: steps.config.outputs.ready == 'true'
+        run: .github/scripts/render-deploy.sh "$RENDER_WORKER_SERVICE_ID" "$COMMIT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.config.outputs.ready == 'true'
+        with:
+          node-version: "24"
+
+      - name: Deploy the frontend (Vercel, prebuilt from this commit)
+        if: steps.config.outputs.ready == 'true'
+        working-directory: frontend
+        run: |
+          npx --yes "$VERCEL_CLI" pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" build --prod --token="$VERCEL_TOKEN"
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+      - name: Smoke check the public site
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          base="${PRODUCTION_URL%/}"
+          for attempt in $(seq 1 30); do
+            body="$(curl -fsS "$base/api/v1/health/ready" || true)"
+            status="$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null || true)"
+            if [ "$status" = "ok" ] || [ "$status" = "degraded" ]; then
+              echo "readiness: $status"; break
+            fi
+            [ "$attempt" = 30 ] && { echo "::error::readiness never became ok: $body"; exit 1; }
+            sleep 10
+          done
+          [ "$status" = "ok" ] || echo "::warning::readiness is degraded: $body"
+          curl -fsS -o /dev/null "$base/"
+          curl -fsS -o /dev/null "$base/login"
+          echo "public site and API are up"

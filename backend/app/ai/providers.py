@@ -10,6 +10,26 @@ from app.ai.interview.evaluation import AnswerEvaluator
 from app.ai.interview.generation import QuestionGenerator
 from app.ai.telemetry import LLMTelemetry
 from app.core.config import LLMProvider, Settings
+from app.core.logging import get_logger
+
+logger = get_logger(__name__)
+
+
+def gemini_uses_fixed_sampling(model: str) -> bool:
+    """Whether Google serves `model` with fixed sampling (temperature is ignored).
+
+    Newer Gemini releases, and the 2.5 names Google now reroutes to them, reject custom
+    sampling. langchain-google-genai keeps the list; it would drop the value and warn on
+    every call, so we leave it out and log once instead.
+    """
+    try:
+        from langchain_google_genai.chat_models import (
+            _serving_model,
+            _uses_fixed_sampling_and_disallows_prefill,
+        )
+    except ImportError:  # helper moved in a newer release: keep sending temperature
+        return False
+    return _uses_fixed_sampling_and_disallows_prefill(_serving_model(model, use_vertexai=False))
 
 
 def create_chat_model(settings: Settings) -> BaseChatModel:
@@ -30,9 +50,13 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         assert settings.google_api_key is not None
+        sampling: dict[str, float] = {"temperature": settings.llm_temperature}
+        if gemini_uses_fixed_sampling(settings.llm_model):
+            sampling = {}
+            logger.info("llm_fixed_sampling", model=settings.llm_model, ignored="LLM_TEMPERATURE")
         return ChatGoogleGenerativeAI(
             model=settings.llm_model,
-            temperature=settings.llm_temperature,
+            **sampling,
             timeout=settings.llm_timeout_s,
             max_retries=settings.llm_max_retries,
             max_output_tokens=settings.llm_max_output_tokens,

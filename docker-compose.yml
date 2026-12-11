@@ -1,5 +1,9 @@
 name: ai-placement-analyzer
 
+# The whole application from the production images: `docker compose up --build`,
+# then open http://localhost:3000. Settings come from .env (ENV=development locally;
+# the images default to ENV=production). Hosted deployment: docs/DEPLOYMENT.md.
+
 x-backend-env: &backend-env
   env_file: .env
   environment:
@@ -9,6 +13,12 @@ x-backend-env: &backend-env
     SMTP_PORT: "1025"
     # Uploaded files: one named volume shared by the API and the worker.
     STORAGE_LOCAL_ROOT: /data/storage
+    # Worker job/LLM metrics on :9100 (same METRICS_TOKEN as the API); the API ignores it.
+    WORKER_METRICS_PORT: "9100"
+
+x-backend-build: &backend-build
+  build: ./backend
+  image: ai-placement-analyzer/backend:local
 
 services:
   db:
@@ -43,7 +53,7 @@ services:
     restart: unless-stopped
 
   mailpit:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.34.1
     ports:
       - "127.0.0.1:${MAILPIT_WEB_PORT:-8026}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1026}:1025"
@@ -51,8 +61,7 @@ services:
 
   # One-shot: applies migrations, then exits. backend/worker wait for it.
   migrate:
-    build: ./backend
-    <<: *backend-env
+    <<: [*backend-build, *backend-env]
     command: ["alembic", "upgrade", "head"]
     depends_on:
       db:
@@ -60,8 +69,7 @@ services:
     restart: "no"
 
   backend:
-    build: ./backend
-    <<: *backend-env
+    <<: [*backend-build, *backend-env]
     volumes:
       - documents:/data/storage
     ports:
@@ -76,19 +84,47 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # uvicorn drains in-flight requests for up to 20 s after SIGTERM.
+    stop_grace_period: 25s
     restart: unless-stopped
 
   worker:
-    build: ./backend
-    <<: *backend-env
+    <<: [*backend-build, *backend-env]
     command: ["arq", "app.tasks.worker.WorkerSettings"]
     volumes:
       - documents:/data/storage
+    ports:
+      - "127.0.0.1:${WORKER_METRICS_HOST_PORT:-9101}:9100"
     depends_on:
       migrate:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # Healthy while the worker's heartbeat key exists in Redis (refreshed every 30 s).
+    healthcheck:
+      test: ["CMD", "arq", "app.tasks.worker.WorkerSettings", "--check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+    # On SIGTERM the worker stops taking jobs and finishes running ones for
+    # WORKER_SHUTDOWN_GRACE_S (default 25 s); this must be longer.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Fixed at build time (Next.js rewrites): where /api/* is forwarded.
+        BACKEND_URL: http://backend:8000
+    image: ai-placement-analyzer/frontend:local
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    stop_grace_period: 10s
     restart: unless-stopped
 
 volumes:

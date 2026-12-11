@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { linkFromEmail } from "./mail";
 
@@ -24,15 +24,7 @@ Responsibilities:
 - Design, build and maintain backend services
 - Write tests and review code`;
 
-async function pick(page: Page, label: string | RegExp) {
-  await page.getByLabel(label).click();
-  await page.getByRole("option").first().click();
-}
-
-test("the full workflow works through the UI", async ({ page, request }) => {
-  const email = `e2e-${Date.now()}@example.com`;
-
-  // Register, verify, log in.
+async function registerAndLogIn(page: Page, request: APIRequestContext, email: string) {
   await page.goto("/register");
   await page.getByLabel("Full name").fill("E2E Tester");
   await page.getByLabel("Email").fill(email);
@@ -50,6 +42,26 @@ test("the full workflow works through the UI", async ({ page, request }) => {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: /log in/i }).click();
   await expect(page).toHaveURL(/\/dashboard/);
+}
+
+async function deleteAccount(page: Page) {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Delete my account" }).click();
+  await page.getByRole("dialog").getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Delete everything" }).click();
+  await expect(page.getByText(/have been deleted/)).toBeVisible();
+}
+
+async function pick(page: Page, label: string | RegExp) {
+  await page.getByLabel(label).click();
+  await page.getByRole("option").first().click();
+}
+
+test("the full workflow works through the UI", async ({ page, request, browser }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+
+  // Register, verify, log in.
+  await registerAndLogIn(page, request, email);
   await expect(page.getByText("Get started in three steps")).toBeVisible();
 
   // Upload a resume and wait for processing.
@@ -127,12 +139,36 @@ test("the full workflow works through the UI", async ({ page, request }) => {
   await page.goto("/dashboard");
   await expect(page.getByText("Get started in three steps")).toBeHidden();
 
+  // Another user cannot open this user's analysis, even with its URL.
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await registerAndLogIn(otherPage, request, `e2e-other-${Date.now()}@example.com`);
+  await otherPage.goto(new URL(analysisUrl).pathname);
+  await expect(otherPage.getByText(/not found/i).first()).toBeVisible();
+  await expect(otherPage.getByText("Match score")).toHaveCount(0);
+  await deleteAccount(otherPage);
+  await other.close();
+
+  // A resume in use by an analysis can't be deleted; after deleting the analysis it can.
+  await page.goto("/resumes");
+  await page.getByRole("button", { name: /^Delete / }).first().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(/used by analyses/i).first()).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
+  await page.goto(analysisUrl);
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page).toHaveURL(/\/analyses$/);
+
+  await page.goto("/resumes");
+  await page.getByRole("button", { name: /^Delete / }).first().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("Resume deleted.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Delete / })).toHaveCount(0);
+
   // Delete the account; logging in again must fail.
-  await page.goto("/settings");
-  await page.getByRole("button", { name: "Delete my account" }).click();
-  await page.getByRole("dialog").getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Delete everything" }).click();
-  await expect(page.getByText(/have been deleted/)).toBeVisible();
+  await deleteAccount(page);
 
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);

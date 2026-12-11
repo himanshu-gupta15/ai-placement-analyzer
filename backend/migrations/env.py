@@ -11,6 +11,7 @@ import asyncio
 from logging.config import fileConfig
 from typing import Any
 
+import asyncpg
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 import app.models  # noqa: F401  (registers all tables on Base.metadata)
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.session import asyncpg_dsn
 from app.db.vector import HNSW_INDEX_PREFIX
 
 config = context.config
@@ -66,7 +68,13 @@ def _run_sync(connection: Connection) -> None:
 
 async def run_migrations_online() -> None:
     url = config.get_main_option("sqlalchemy.url") or get_settings().database_url
-    engine = create_async_engine(url, poolclass=pool.NullPool)
+    dsn = asyncpg_dsn(url)
+
+    async def connect() -> Any:
+        # Same connection path as the app, so ?sslmode=... in DATABASE_URL works here too.
+        return await asyncpg.connect(dsn, timeout=30)
+
+    engine = create_async_engine(url, poolclass=pool.NullPool, async_creator=connect)
     async with engine.connect() as connection:
         await connection.run_sync(_run_sync)
     await engine.dispose()

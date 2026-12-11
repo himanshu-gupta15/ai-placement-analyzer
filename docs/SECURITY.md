@@ -1,6 +1,6 @@
 # Security
 
-How the system protects accounts and documents, and the results of the Phase 9 audit (2026-12-11). Auth details are in [AUTH.md](AUTH.md); upload handling is in [DOCUMENT_PROCESSING.md](DOCUMENT_PROCESSING.md).
+How the system protects accounts and documents, the results of the Phase 9 audit (2026-12-11), and the deployment controls added in Phase 10. Auth details are in [AUTH.md](AUTH.md); upload handling is in [DOCUMENT_PROCESSING.md](DOCUMENT_PROCESSING.md).
 
 ## Threat model in one paragraph
 
@@ -35,12 +35,23 @@ Each row was checked during the audit by reading the code and running the tests 
   - **Exposure:** `orjson` is a transitive dependency of `langsmith`, `langgraph-sdk` and `langgraph-checkpoint-postgres`. Application code never imports it. The Postgres checkpointer path we use does not call it. `langsmith` only serialises with it when LangSmith tracing is enabled, which this project does not configure. `langgraph-sdk` is a client we don't use.
   - **Decision:** accepted and tracked. Upgrade as soon as a fixed `orjson` is published, and don't enable LangSmith tracing until then. CI runs `pip-audit` with exactly these four IDs ignored, so any new advisory fails the build.
 
+## Deployment and supply chain (Phase 10)
+
+- **Images.** Multi-stage builds pinned by digest. The runtime contains no compilers, dev dependencies, tests or `.env` files, and runs as a non-root user (`app`, uid 10001; `node` for the frontend) over read-only application files. `.dockerignore` excludes `.env*`, keys and certificates. The backend image defaults to `ENV=production`, so it refuses to start with fake providers or example secrets; CI checks this on every build.
+- **Secrets.** Production secrets live only in the hosting platforms (Render environment group, Vercel project) and in a protected GitHub `production` environment. `render.yaml` generates `JWT_SECRET_KEY` and `METRICS_TOKEN` and leaves every other credential `sync: false`, so none is in the repository. CI uses no real secrets: its e2e job writes a random throwaway signing key that is never printed. Startup errors name the bad setting, never its value.
+- **Deploys.** Only from `main`, only after CI passes, through a protected environment that can require reviewer approval. The workflow checks out the exact tested commit and skips with a warning if credentials are missing, rather than failing over to placeholders. Third-party actions are pinned to full commit SHAs, and workflow tokens are read-only by default.
+- **Dependencies.** Dependabot proposes weekly updates for Actions, Python, npm and base images. CI fails on any new `pip-audit` advisory and on high-severity runtime `npm audit` findings.
+- **Metrics.** API and worker `/metrics` endpoints require `METRICS_TOKEN` in production (constant-time comparison). They live outside `/api`, so the frontend never proxies them.
+- **Database.** The app's role needs no superuser rights after `CREATE EXTENSION vector`. Migrations are additive (expand/contract) and run as a pre-deploy step; the acceptance script refuses any non-local host. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Remaining risks and limits
 
 - `script-src 'unsafe-inline'` is needed by Next.js's inline streaming payload without nonces. The real XSS defence is that no untrusted text is ever rendered as HTML.
 - The offline extractor (`LLM_PROVIDER=fake`) is heuristic; it can treat unusual phrases as skills. It is for development and tests, and production refuses it.
-- Live AI providers (OpenAI, Gemini) have not been exercised in this environment: the provider wrappers, timeouts, output caps and telemetry are covered by tests with fake models only.
-- Metrics are exposed by the API process only. Worker activity is observable through logs (each line carries `job_id`), not Prometheus.
+- Live AI providers (OpenAI, Gemini) have not been called with real keys. The real client code is contract-tested against a local stub (structured output, invalid output, retries, auth errors with no key leak, embedding sizes). The manual check in [DEPLOYMENT.md](DEPLOYMENT.md#real-ai-provider-verification) must pass before go-live.
+- `FORWARDED_ALLOW_IPS=*` (needed on platforms such as Render, where only the platform proxy can reach the container) trusts `X-Forwarded-For` from that proxy. If the platform appends rather than replaces the header, a client could choose its own per-IP rate-limit bucket. Per-account lockout and per-user limits still apply. See [DEPLOYMENT.md](DEPLOYMENT.md#proxies-and-client-ips).
+- The worker serves `/metrics` only when `WORKER_METRICS_PORT` is set and the platform can reach it (a Render background worker cannot be scraped). There, job logs (each line carries `job_id`) and the API's queue gauges are the signal.
+- No live deployment has been made, so TLS, platform proxies and managed-service network rules are documented but not yet verified.
 
 ## Reporting a vulnerability
 

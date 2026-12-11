@@ -131,3 +131,11 @@ async def test_advanced_ai_migration_objects(engine: AsyncEngine) -> None:
         for category in ("rag_llm", "operating_systems", "behavioral", "nextjs"):
             assert category in check
         assert "'technical'" not in check
+
+
+def test_migrations_accept_libpq_options_in_the_url(migrated_db: str) -> None:
+    # Managed Postgres URLs carry ?sslmode=...; the migration engine must pass it to
+    # asyncpg's DSN parser (SQLAlchemy's dialect would reject it as a keyword argument).
+    url = f"{migrated_db}?sslmode=disable"
+    in_thread(command.upgrade, alembic_config(url), "head")
+    in_thread(command.current, alembic_config(url))

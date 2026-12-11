@@ -44,7 +44,9 @@ from app.tasks.documents import (
     recover_stalled_documents,
 )
 from app.tasks.email import send_email
+from app.tasks.instrumentation import instrumented
 from app.tasks.maintenance import purge_expired_tokens
+from app.tasks.metrics_server import create_metrics_server
 from app.tasks.queue import TaskQueue
 
 logger = get_logger(__name__)
@@ -61,6 +63,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["email_sender"] = SmtpEmailSender(_settings)
     build_document_context(ctx)
     build_analysis_context(ctx, _settings, await open_checkpointer(ctx, _settings))
+    server = create_metrics_server(_settings, ctx["redis"])
+    if server is not None:
+        await server.start()
+    ctx["metrics_server"] = server
     logger.info("worker_started", queue=_settings.queue_name)
 
 
@@ -97,6 +103,8 @@ def build_document_context(ctx: dict[str, Any], settings: Any = None) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    if ctx.get("metrics_server") is not None:
+        await ctx["metrics_server"].stop()
     await close_checkpointer(ctx)
     await ctx["app_redis"].aclose()
     await ctx["engine"].dispose()
@@ -113,8 +121,10 @@ async def on_job_end(ctx: dict[str, Any]) -> None:
     structlog.contextvars.unbind_contextvars("job_id", "job_try")
 
 
-class WorkerSettings:
-    functions: ClassVar[list[Any]] = [
+# Every job is wrapped for metrics (outcome and run time); names are unchanged.
+_jobs = {
+    fn.__name__: instrumented(fn)
+    for fn in (
         purge_expired_tokens,
         send_email,
         process_document,
@@ -123,12 +133,17 @@ class WorkerSettings:
         purge_deleted_files,
         run_analysis,
         recover_analyses,
-    ]
+    )
+}
+
+
+class WorkerSettings:
+    functions: ClassVar[list[Any]] = list(_jobs.values())
     cron_jobs: ClassVar[list[Any]] = [
-        cron(purge_expired_tokens, minute={7}, run_at_startup=False, unique=True),
-        cron(recover_stalled_documents, minute=set(range(2, 60, 5)), unique=True),
-        cron(purge_deleted_files, minute=set(range(4, 60, 10)), unique=True),
-        cron(recover_analyses, minute=set(range(3, 60, 5)), unique=True),
+        cron(_jobs["purge_expired_tokens"], minute={7}, run_at_startup=False, unique=True),
+        cron(_jobs["recover_stalled_documents"], minute=set(range(2, 60, 5)), unique=True),
+        cron(_jobs["purge_deleted_files"], minute=set(range(4, 60, 10)), unique=True),
+        cron(_jobs["recover_analyses"], minute=set(range(3, 60, 5)), unique=True),
     ]
     on_startup = startup
     on_shutdown = shutdown
@@ -138,6 +153,8 @@ class WorkerSettings:
     queue_name: str = _settings.queue_name
     max_jobs: int = _settings.worker_max_jobs
     job_timeout: int = _settings.worker_job_timeout_s
+    # Graceful shutdown: on SIGTERM stop taking jobs and let running ones finish.
+    job_completion_wait: int = _settings.worker_shutdown_grace_s
     # send_email retries up to 3 times; process_document up to
     # PROCESSING_MAX_ATTEMPTS (its attempt budget is enforced in the database).
     max_tries: int = max(4, _settings.processing_max_attempts + 1)
