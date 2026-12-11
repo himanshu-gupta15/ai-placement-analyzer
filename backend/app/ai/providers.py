@@ -8,6 +8,7 @@ from app.ai.extraction import LangChainExtractor, StructuredExtractor
 from app.ai.heuristic import HeuristicExtractor
 from app.ai.interview.evaluation import AnswerEvaluator
 from app.ai.interview.generation import QuestionGenerator
+from app.ai.telemetry import LLMTelemetry
 from app.core.config import LLMProvider, Settings
 
 
@@ -21,7 +22,9 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
             temperature=settings.llm_temperature,
             timeout=settings.llm_timeout_s,
             max_retries=settings.llm_max_retries,
+            max_tokens=settings.llm_max_output_tokens,
             api_key=settings.openai_api_key,
+            callbacks=[LLMTelemetry(settings.llm_model)],
         )
     if settings.llm_provider is LLMProvider.GEMINI:
         from langchain_google_genai import ChatGoogleGenerativeAI
@@ -32,7 +35,9 @@ def create_chat_model(settings: Settings) -> BaseChatModel:
             temperature=settings.llm_temperature,
             timeout=settings.llm_timeout_s,
             max_retries=settings.llm_max_retries,
+            max_output_tokens=settings.llm_max_output_tokens,
             google_api_key=settings.google_api_key,
+            callbacks=[LLMTelemetry(settings.llm_model)],
         )
     raise ValueError("the fake provider has no chat model; use create_extractor")
 

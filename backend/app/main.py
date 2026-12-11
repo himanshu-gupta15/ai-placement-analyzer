@@ -5,13 +5,14 @@ Run with:  uvicorn app.main:create_app --factory
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.ai.embeddings import create_embedding_provider
@@ -19,6 +20,7 @@ from app.ai.rag.retrieval import Retriever
 from app.api.cookies import register_cookie_handlers
 from app.api.deps import build_security_helpers
 from app.api.v1.router import api_router
+from app.core import metrics
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
@@ -118,6 +120,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Multipart framing and form fields need a little room above the file limit.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.upload_max_bytes + 256 * 1024)
     # Added last so it is the outermost middleware and sees every request.
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(RequestContextMiddleware, hsts=settings.is_production)
     app.include_router(api_router, prefix=settings.api_v1_prefix)
+    if settings.metrics_enabled:
+        _add_metrics_route(app, settings)
     return app
+
+
+def _add_metrics_route(app: FastAPI, settings: Settings) -> None:
+    """Prometheus scrape endpoint at /metrics, outside /api so the frontend never proxies it."""
+    token = settings.metrics_token.get_secret_value() if settings.metrics_token else None
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics_endpoint(request: Request) -> Response:
+        if token:
+            supplied = request.headers.get("authorization", "")
+            if not secrets.compare_digest(supplied.encode(), f"Bearer {token}".encode()):
+                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        body, content_type = metrics.render()
+        return Response(content=body, media_type=content_type)

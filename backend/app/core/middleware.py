@@ -1,4 +1,4 @@
-"""Pure-ASGI middleware: request IDs, access logging and security headers."""
+"""Pure-ASGI middleware: request IDs, access logging, metrics and security headers."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import structlog
 from fastapi import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core import metrics
 from app.core.logging import get_logger
 
 logger = get_logger("app.access")
@@ -24,6 +25,18 @@ SECURITY_HEADERS: dict[bytes, bytes] = {
     b"permissions-policy": b"camera=(), microphone=(), geolocation=()",
     b"cross-origin-opener-policy": b"same-origin",
 }
+# The API serves JSON and files, never pages: nothing may load or frame it. The
+# interactive docs (development only) need their CDN assets, so they are exempt.
+API_CSP = b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+DOCS_PATHS = ("/api/docs", "/api/openapi.json")
+HSTS = b"max-age=31536000; includeSubDomains"
+
+
+def route_template(scope: Scope) -> str:
+    """The matched route's path template, so metric labels stay bounded."""
+    route = scope.get("route")
+    path = getattr(route, "path", None)
+    return path if isinstance(path, str) else metrics.UNMATCHED_ROUTE
 
 
 class RequestContextMiddleware:
@@ -33,13 +46,22 @@ class RequestContextMiddleware:
     so clients cannot inject arbitrary text into logs.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, hsts: bool = False) -> None:
         self.app = app
+        self.extra_headers: dict[bytes, bytes] = {}
+        if hsts:  # production only: HTTPS is guaranteed there
+            self.extra_headers[b"strict-transport-security"] = HSTS
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+
+        path = str(scope.get("path", ""))
+        headers_to_add = dict(SECURITY_HEADERS)
+        headers_to_add.update(self.extra_headers)
+        if not path.startswith(DOCS_PATHS):
+            headers_to_add[b"content-security-policy"] = API_CSP
 
         incoming = _header(scope, b"x-request-id")
         request_id = (
@@ -59,7 +81,7 @@ class RequestContextMiddleware:
                 existing = {name.lower() for name, _ in headers}
                 if b"x-request-id" not in existing:
                     headers.append((b"x-request-id", request_id.encode()))
-                for name, value in SECURITY_HEADERS.items():
+                for name, value in headers_to_add.items():
                     if name not in existing:
                         headers.append((name, value))
                 message["headers"] = headers
@@ -68,7 +90,13 @@ class RequestContextMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         finally:
-            duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            elapsed = time.perf_counter() - started
+            duration_ms = round(elapsed * 1000, 2)
+            method = str(scope.get("method", ""))
+            route = route_template(scope)
+            if route != "/metrics":  # don't let scrapes dominate the request metrics
+                metrics.HTTP_REQUESTS.labels(method, route, str(status_code)).inc()
+                metrics.HTTP_DURATION.labels(method, route).observe(elapsed)
             logger.info(
                 "request",
                 method=scope.get("method"),

@@ -96,7 +96,14 @@ export function HBarChart({
   ariaLabel: string;
   valueLabel?: string;
 }) {
-  const rows = data.map((d) => ({ ...d, plotted: d.value ?? 0 }));
+  // Recharts draws no label for a zero-length bar, so a not-assessed row says so in
+  // its category label instead; the tooltip and data table say it too.
+  const rows = data.map((d) => ({
+    ...d,
+    axisLabel: d.value === null ? `${d.label} (not assessed)` : d.label,
+    plotted: d.value ?? 0,
+    tip: d.value === null ? "" : `${d.value}${unit}`,
+  }));
   const height = Math.max(120, rows.length * 40 + 24);
   return (
     <figure aria-label={ariaLabel}>
@@ -113,8 +120,8 @@ export function HBarChart({
             />
             <YAxis
               type="category"
-              dataKey="label"
-              width={150}
+              dataKey="axisLabel"
+              width={170}
               tick={{ fill: "currentColor", fontSize: 12 }}
               axisLine={false}
               tickLine={false}
@@ -134,10 +141,9 @@ export function HBarChart({
             />
             <Bar dataKey="plotted" fill={SERIES} barSize={16} radius={[0, 4, 4, 0]} isAnimationActive={false}>
               <LabelList
-                dataKey="value"
+                dataKey="tip"
                 position="right"
                 className="fill-foreground text-xs tabular-nums"
-                formatter={(v: unknown) => (v === null || v === undefined ? "n/a" : `${v}${unit}`)}
               />
             </Bar>
           </BarChart>

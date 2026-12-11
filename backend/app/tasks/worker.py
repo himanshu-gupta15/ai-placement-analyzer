@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, ClassVar
 
+import structlog
 from arq import cron
 from arq.connections import RedisSettings
 
@@ -102,6 +103,16 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     logger.info("worker_stopped")
 
 
+async def on_job_start(ctx: dict[str, Any]) -> None:
+    """Every log line a job writes carries its id and attempt (each job is its own task,
+    so these context variables never leak between concurrent jobs)."""
+    structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), job_try=ctx.get("job_try"))
+
+
+async def on_job_end(ctx: dict[str, Any]) -> None:
+    structlog.contextvars.unbind_contextvars("job_id", "job_try")
+
+
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         purge_expired_tokens,
@@ -121,6 +132,8 @@ class WorkerSettings:
     ]
     on_startup = startup
     on_shutdown = shutdown
+    on_job_start = on_job_start
+    on_job_end = on_job_end
     redis_settings: RedisSettings = arq_redis_settings(_settings)
     queue_name: str = _settings.queue_name
     max_jobs: int = _settings.worker_max_jobs

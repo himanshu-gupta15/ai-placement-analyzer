@@ -1,6 +1,6 @@
 # AI Placement Analyzer — Architecture
 
-Status: Phases 1–8 complete (backend through advanced AI features, and the Next.js frontend). Sections describing later features name the phase that builds them.
+Status: Phases 1–9 complete (backend through advanced AI features, and the Next.js frontend). Sections describing later features name the phase that builds them.
 
 ## 1. Goals and non-goals
 
@@ -404,6 +404,38 @@ Reproducibility: same `input_hash` + `scoring_version` → identical score. The 
 - **Secrets:** environment variables only, validated by `pydantic-settings` at startup. No `NEXT_PUBLIC_` variable holds anything secret.
 - **Data deletion:** per-document deletion and full account deletion remove DB rows, chunks, stored files, and checkpoints, and write an audit entry.
 
+### Operations: observability, reliability and cost (Phase 9)
+
+Full audit: [SECURITY.md](SECURITY.md).
+
+- **Request and job IDs.** Every API request gets an `X-Request-ID` (an incoming one is kept only if it is a safe token), bound into every log line and returned in error bodies. Worker jobs bind `job_id` and `job_try` through ARQ's `on_job_start` and `on_job_end` hooks; each job is its own asyncio task, so concurrent jobs never mix IDs.
+- **LLM telemetry.** One LangChain callback (`app/ai/telemetry.py`) is attached to every chat model, so extraction, narratives, questions, evaluation and follow-ups are all covered. It logs `llm_call` with model, outcome, latency and input/output tokens (from the provider's usage data), and never prompt or output text; errors are logged by type only.
+- **Metrics.** `GET /metrics` (Prometheus text, outside `/api` so the frontend never proxies it) exposes `http_requests_total` and `http_request_duration_seconds` by route *template* (bounded labels), `unhandled_errors_total`, and `llm_calls_total`, `llm_call_duration_seconds` and `llm_tokens_total` per model. `METRICS_TOKEN` (Bearer) is required in production. Worker metrics live in its logs, because the worker serves no HTTP.
+- **Error monitoring.** Unhandled exceptions return a generic 500 with the request ID, are logged with the traceback (`unhandled_error`), and are counted in `unhandled_errors_total`. Alert on that counter and on `llm_calls_total{outcome="error"}`. No third-party error tracker is integrated.
+- **Health.** `/health/live` checks the process; `/health/ready` checks the DB, schema revision, pgvector, the vector index, Redis, the worker heartbeat and storage. Required parts failing give 503; optional ones give `degraded` with 200.
+- **Failure behaviour, checked live on the Docker stack:**
+  - With Redis stopped, readiness reports `degraded`, and login and API calls keep working with local rate-limit counters. It recovers on restart.
+  - With Postgres stopped, readiness gives 503, and requests get `503 DATABASE_UNAVAILABLE` with no internals. The API recovered by itself about 7 s after the database returned.
+  - With the worker stopped, a new analysis stays `pending`. After the worker restarts it completes, with the same score as an earlier run of the same documents (deterministic scoring).
+- **Performance, measured** with 12 completed analyses, 10 questions and one resume: p50/p95 latency over 40 requests each on the Docker stack.
+
+  | Endpoint | p50 (ms) | p95 (ms) |
+  |---|---|---|
+  | dashboard/summary | 5.0 | 6.0 |
+  | analyses (list) | 3.7 | 4.2 |
+  | analyses/{id} | 4.1 | 4.6 |
+  | analyses/{id}/skill-gaps | 3.8 | 4.2 |
+  | resumes, jobs, questions (lists) | 3.3–3.7 | 3.8–4.8 |
+  | interviews/analytics | 2.8 | 3.3 |
+
+  Every per-user list query is served by a `(user_id, created_at DESC)` (or similar) index. Nothing needed optimising, so no performance change was made. AI calls dominate wall-clock time and run in the worker or behind long client timeouts.
+- **Cost control.**
+  - Hourly per-user limits apply to every AI-backed action (§11).
+  - LLM input is capped (`LLM_MAX_INPUT_CHARS`), and generated output is capped per call (`LLM_MAX_OUTPUT_TOKENS`, default 2048).
+  - Identical analyses are reused instead of re-run (input hash plus `Idempotency-Key`), and embeddings are only recomputed when content or the model changes.
+  - Token usage is visible per model in `llm_tokens_total`.
+  - Offline fake providers make development and tests free.
+
 ## 12. Frontend
 
 Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScript, Tailwind 4, shadcn/ui, TanStack Query, React Hook Form + Zod, Recharts, Framer Motion).
@@ -441,7 +473,7 @@ Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScri
 | 6 ✅ | Taxonomy, deterministic scoring engine, LangGraph analysis with Postgres checkpoints, ARQ worker and recovery, analyses endpoints (history, compare, rerun, retry, delete, report) | Matching, scoring and narrative unit tests; API, isolation, idempotency, injection, checkpoint-resume and recovery integration tests |
 | 7 ✅ | Skill-gap report, learning roadmaps, question library (19 categories), mock interviews with per-criterion feedback, interview analytics, PDF reports | AI unit tests with scripted LLMs; API, transition, concurrency, outage, injection, isolation and PDF integration tests |
 | 8 ✅ | Frontend: design system, landing page, auth, dashboard, documents, analyses, roadmaps, question library, mock interviews, settings, all wired to real APIs | Vitest suite; Playwright end-to-end workflow against Docker |
-| 9 | Hardening: edge-case sweep, security review, responsive check, cleanup | Full test run |
+| 9 ✅ | Hardening: security audit ([SECURITY.md](SECURITY.md)), API CSP/HSTS, metrics, LLM telemetry, job IDs, output-token cap, failure and performance checks, responsive check | Full test run; live failure checks; measured latencies |
 | 10 | Production Dockerfiles, compose profiles, CI workflow, DEPLOYMENT.md | CI green, `docker compose up` |
 
 ## 15. Local environment notes

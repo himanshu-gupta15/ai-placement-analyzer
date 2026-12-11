@@ -2,7 +2,7 @@
 
 Compares a resume with a job description. It produces a reproducible, explainable compatibility score, a skill-gap roadmap, interview questions and AI mock interviews.
 
-**Status:** Phase 8 of 10 (the Next.js frontend) is complete: every feature is usable through the UI. Hardening and deployment come in later phases; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md). Roadmaps, questions, mock interviews and reports: [docs/ADVANCED_AI_FEATURES.md](docs/ADVANCED_AI_FEATURES.md).
+**Status:** Phase 9 of 10 is complete: every feature is usable through the UI, and the system has been audited and hardened ([docs/SECURITY.md](docs/SECURITY.md)). Deployment comes next; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#14-development-roadmap). Scoring: [docs/SCORING.md](docs/SCORING.md). Workflow and API: [docs/ANALYSIS.md](docs/ANALYSIS.md). Roadmaps, questions, mock interviews and reports: [docs/ADVANCED_AI_FEATURES.md](docs/ADVANCED_AI_FEATURES.md).
 
 ## Architecture at a glance
 

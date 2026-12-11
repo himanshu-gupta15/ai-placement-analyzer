@@ -88,6 +88,7 @@ PRODUCTION_OVERRIDES: dict[str, Any] = {
     "frontend_url": "https://app.example.com",
     "smtp_starttls": True,
     "storage_local_root": "/var/lib/apa/storage",
+    "metrics_token": "scrape-token-for-tests",
 }
 
 

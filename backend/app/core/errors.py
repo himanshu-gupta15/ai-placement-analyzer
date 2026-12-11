@@ -21,6 +21,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, Operation
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core import metrics
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -322,6 +323,7 @@ async def _dbapi_error_handler(request: Request, exc: Exception) -> JSONResponse
 
 
 async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    metrics.UNHANDLED_ERRORS.inc()
     logger.exception("unhandled_error", error_type=type(exc).__name__)
     return error_response(
         request,

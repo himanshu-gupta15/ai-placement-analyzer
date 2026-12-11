@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     log_level: str = "INFO"
     log_json: bool = False
+    # Prometheus metrics at GET /metrics (outside /api, so the frontend never proxies it).
+    # With a token, scrapers must send `Authorization: Bearer <token>`; production requires one.
+    metrics_enabled: bool = True
+    metrics_token: SecretStr | None = None
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:3000"]
     )
@@ -125,6 +129,8 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_s: float = Field(default=60.0, gt=0)
     llm_max_retries: int = Field(default=3, ge=0, le=10)
+    # Cost control: hard cap on generated tokens per LLM call.
+    llm_max_output_tokens: int = Field(default=2048, ge=256, le=16_384)
     openai_api_key: SecretStr | None = None
     google_api_key: SecretStr | None = None
     huggingface_api_key: SecretStr | None = None
@@ -384,6 +390,10 @@ class Settings(BaseSettings):
             problems.append("DB_ECHO must be false when ENV=production")
         if not self.cookie_secure:
             problems.append("COOKIE_SECURE must be true when ENV=production")
+        if self.metrics_enabled and not _has_secret(self.metrics_token):
+            problems.append(
+                "METRICS_TOKEN is required when METRICS_ENABLED=true and ENV=production"
+            )
         if "change-me" in self.jwt_secret_key.get_secret_value().lower():
             problems.append("JWT_SECRET_KEY still has the example value")
         if not self.rate_limit_enabled:
