@@ -168,7 +168,7 @@ Notes:
 
 `render.free.yaml` runs the whole backend on one free Render web service, for a demo or portfolio. The normal setup above is the one for real users.
 
-`python -m app.all_in_one` runs the migrations, then starts a private Redis (when `REDIS_URL` points at `127.0.0.1`), the API and the worker, each once the previous one answers. They are separate processes; if one exits, the container stops and Render restarts it.
+With `RUN_ALL_IN_ONE=true` the image starts `python -m app.all_in_one`, which runs the migrations, then starts a private Redis (when `REDIS_URL` points at `127.0.0.1`), the API and the worker, each once the previous one answers. They are separate processes; if one exits, the container stops and Render restarts it.
 
 | Part | Where | Value |
 |---|---|---|
@@ -276,7 +276,7 @@ Every backend setting, with its default. "Prod" says what production needs. The 
 | Mail | `SMTP_TIMEOUT_S` (10) |
 | Other | `APP_NAME`, `API_V1_PREFIX` (/api/v1; the frontend expects it) |
 
-Not settings, but read by the runtime: `PORT` (uvicorn port), `FORWARDED_ALLOW_IPS` (trusted proxies, [above](#proxies-and-client-ips)).
+Not settings, but read by the runtime: `PORT` (uvicorn port), `RUN_ALL_IN_ONE` (`true` only for the [free demo](#free-demo-deployment)), `FORWARDED_ALLOW_IPS` (trusted proxies, [above](#proxies-and-client-ips)).
 
 Check a configuration without starting anything: `docker run --rm --env-file prod.env apa-backend python -m app.cli check-config` prints a safe summary (no secret values) or every problem.
 

@@ -16,8 +16,6 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    # Migrations, then API + worker (pre-deploy commands are not available on free plans).
-    dockerCommand: python -m app.all_in_one
     region: oregon
     plan: free
     autoDeploy: false
@@ -31,6 +29,9 @@ services:
         generateValue: true
       - key: ENV
         value: "production"
+      # Migrations, then Redis, API and worker (app.all_in_one) instead of the API alone.
+      - key: RUN_ALL_IN_ONE
+        value: "true"
       - key: LOG_JSON
         value: "true"
       - key: LOG_LEVEL

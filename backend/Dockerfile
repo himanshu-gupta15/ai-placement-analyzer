@@ -71,4 +71,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # connections and lets in-flight requests finish (up to 20 s) before exiting.
 # One process per container: scale with replicas (Prometheus metrics are per process).
 # FORWARDED_ALLOW_IPS (read by uvicorn) decides whose X-Forwarded-For is trusted.
-CMD ["sh", "-c", "exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --no-server-header --timeout-graceful-shutdown 20"]
+# RUN_ALL_IN_ONE=true starts app.all_in_one instead, for hosts where the command of a
+# Docker service cannot be set (the Render CLI).
+CMD ["sh", "-c", "[ \"${RUN_ALL_IN_ONE:-false}\" = true ] && exec python -m app.all_in_one; exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers --no-server-header --timeout-graceful-shutdown 20"]
