@@ -45,6 +45,11 @@ RUN groupadd --system --gid 10001 app \
     && chown app:app /data/storage \
     && chmod 0700 /data/storage
 
+# Only started by app.all_in_one (single free instance), bound to loopback.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends redis-server \
+    && rm -rf /var/lib/apt/lists/*
+
 # The virtualenv from the builder (no uv, no compilers, no caches in this stage).
 COPY --from=builder /opt/venv /opt/venv
 COPY alembic.ini ./
