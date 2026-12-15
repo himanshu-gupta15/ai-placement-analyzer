@@ -189,6 +189,7 @@ Limits to know about (provider limits as documented in December 2026; check the 
 - **SMTP ports.** Free Render services cannot use ports 25, 465 or 587, so the Blueprint uses 2525 with STARTTLS.
 - **Migrations run at start**, not before the deploy: a failing migration keeps the new version from starting.
 - **The worker's own metrics are not exposed**; `/metrics` still has queue depth and the heartbeat.
+- **Redis log noise.** The log may say `Possible SECURITY ATTACK detected` about once a minute. Something inside the container's own network, most likely Render's port detection, sends an HTTP request to the Redis port, and Redis drops it. Redis listens on loopback only.
 - The memory test used fake AI providers. The real SDKs add some memory, so watch the first real analyses.
 
 ## Vercel (frontend)

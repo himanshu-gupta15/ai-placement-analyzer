@@ -89,7 +89,7 @@ class ResumeVersion(
     parsed: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
-    parser_version: Mapped[str | None] = mapped_column(String(32))
+    parser_version: Mapped[str | None] = mapped_column(String(160))
 
 
 class ResumeSection(UUIDPrimaryKeyMixin, TimestampMixin, Base):

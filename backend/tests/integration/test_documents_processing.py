@@ -469,3 +469,20 @@ async def test_missing_file_fails_without_retry(
     )
     version = await _version(session, version_id)
     assert (version.error_code, version.retryable) == ("FILE_MISSING", False)
+
+
+async def test_a_long_model_name_does_not_break_processing(
+    client: httpx.AsyncClient,
+    session: AsyncSession,
+    settings: Settings,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """parser_version records the real model's name; it once had room for 32 characters."""
+    version_id, job_id = await _uploaded(client, session)
+    extractor = ScriptedExtractor()
+    extractor.model_name = "gemini-3.5-flash-lite-preview-" + "x" * 90  # 120 characters
+    processor = _processor(settings, sessionmaker, extractor=extractor)
+    assert await processor.process(RESUME, version_id, job_id=job_id) == "completed"
+    version = await _version(session, version_id)
+    assert version.parser_version is not None
+    assert version.parser_version.startswith(extractor.model_name + ":")
