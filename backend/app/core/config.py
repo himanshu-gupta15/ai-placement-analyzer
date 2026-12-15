@@ -76,6 +76,7 @@ class RateLimitFailureMode(StrEnum):
 class StorageBackend(StrEnum):
     LOCAL = "local"
     S3 = "s3"
+    DATABASE = "database"  # PostgreSQL; small demo deployments only
 
 
 class OcrProvider(StrEnum):

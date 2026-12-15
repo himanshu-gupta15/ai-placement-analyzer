@@ -9,6 +9,10 @@ def create_storage(settings: Settings) -> FileStorage:
         from app.storage.s3 import S3FileStorage
 
         return S3FileStorage(settings)
+    if settings.storage_backend is StorageBackend.DATABASE:
+        from app.storage.database import DatabaseFileStorage
+
+        return DatabaseFileStorage(settings)
     from app.storage.local import LocalFileStorage
 
     return LocalFileStorage(settings.storage_local_root)

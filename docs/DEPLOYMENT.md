@@ -59,7 +59,8 @@ How to run the AI Placement Analyzer in production: the images, the managed serv
 | Workflows | `actionlint` 1.7.12 (with shellcheck), JSON-schema checks of workflows, Dependabot, `render.yaml` (Render's published schema) and `vercel.json` | Clean |
 | Deploy script | `.github/scripts/render-deploy.sh` against a local stub of the Render API | Live → exit 0; `pre_deploy_failed` → exit 1 |
 | OpenAI / Gemini | Contract tests: production factories, real SDKs, local stub server | 12 passed. **Not verified against the real services** (no credentials) |
-| Free single-container mode | The real image limited to 512 MB and 0.1 CPU, scratch database, fake AI providers, local file storage | Acceptance 30/30; peak memory 368 MiB, no OOM; restart to first response 72 s; SIGTERM exits 0 |
+| Free single-container mode | The real image limited to 512 MB and 0.1 CPU: in-container Redis, files in the database, fake AI providers | Acceptance 30/30; peak memory 392 MiB, no OOM; restart to first response 74 s; SIGTERM exits 0 |
+| Neon (free plan, PostgreSQL) | Migrations from the image to revision 0007 over its `channel_binding` URL; pgvector; TLS on the client connection | Passed |
 | Render, Vercel, managed services, real SMTP, real bucket | — | **Not done: no accounts connected** |
 
 ## Images
@@ -167,27 +168,28 @@ Notes:
 
 `render.free.yaml` runs the whole backend on one free Render web service, for a demo or portfolio. The normal setup above is the one for real users.
 
-`python -m app.all_in_one` runs the migrations, starts the API and, once it answers, the worker. They stay separate processes; if one exits, the container stops and Render restarts it.
+`python -m app.all_in_one` runs the migrations, then starts a private Redis (when `REDIS_URL` points at `127.0.0.1`), the API and the worker, each once the previous one answers. They are separate processes; if one exits, the container stops and Render restarts it.
 
-| Part | Free account | Value to enter in Render |
+| Part | Where | Value |
 |---|---|---|
-| PostgreSQL + pgvector | Neon | `DATABASE_URL`: the **direct** connection string. Turn "connection pooling" off: the app sets session options that a transaction-mode pooler does not support |
-| Redis | Upstash | `REDIS_URL`: the `rediss://` URL. Keep eviction off |
-| Files | Supabase Storage, or another S3-compatible store | `S3_BUCKET` (a **private** bucket), `S3_REGION`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
-| Email | Brevo | `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_USERNAME`, `SMTP_PASSWORD` (an SMTP key, not an API key), `MAIL_FROM` (a verified sender) |
+| PostgreSQL + pgvector | Neon free plan | `DATABASE_URL`: the **direct** connection string. Not the pooled one: the app sets session options that a transaction-mode pooler does not support |
+| Redis | In the container, loopback only | `REDIS_URL=redis://127.0.0.1:6379/0` (set in the Blueprint). An external `rediss://` URL works too and then no local Redis starts |
+| Files | In PostgreSQL | `STORAGE_BACKEND=database` (set in the Blueprint). `s3` works too |
+| Email | Brevo free plan | `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_USERNAME`, `SMTP_PASSWORD` (an SMTP key, not an API key), `MAIL_FROM` (a verified sender) |
 | AI | Gemini or OpenAI | `LLM_*`, `EMBEDDING_*` and the matching key ([AI providers](#ai-providers)) |
 
 Steps: **New → Blueprint**, choose the repository, set the Blueprint path to `render.free.yaml`, enter the values, apply. Then deploy the frontend as [below](#vercel-frontend) with `BACKEND_URL` set to the service's `onrender.com` address, and set `FRONTEND_URL` and `CORS_ORIGINS` to the Vercel address.
 
 Limits to know about (provider limits as documented in December 2026; check the current ones):
 
-- **It sleeps.** Render stops a free service after 15 minutes without requests. The next visitor waits for a cold start, which took 72 s in a local test at 0.1 CPU. Background jobs and scheduled cleanup pause with it; recovery jobs pick up stalled work after it wakes.
+- **It sleeps.** Render stops a free service after 15 minutes without requests. The next visitor waits for a cold start, which took 74 s in a local test at 0.1 CPU. Background jobs and scheduled cleanup pause with it.
+- **Every stop empties Redis.** Documents and analyses are re-queued from the database by the recovery jobs. An email still waiting in the queue is lost (the user can request another), and rate-limit counters start again.
 - **Free hours are shared.** All free web services in a Render workspace share 750 hours per month. When they run out, all of them stop until the next month.
-- **Redis commands.** The app uses about 2,300 commands per hour while awake and idle (measured with `WORKER_POLL_DELAY_S=5`), so Upstash's 500,000 per month cover roughly 220 awake hours. New jobs can wait up to 5 s.
+- **Files use database space.** Neon's free plan has 1 GB per project for data and files together.
 - **SMTP ports.** Free Render services cannot use ports 25, 465 or 587, so the Blueprint uses 2525 with STARTTLS.
 - **Migrations run at start**, not before the deploy: a failing migration keeps the new version from starting.
 - **The worker's own metrics are not exposed**; `/metrics` still has queue depth and the heartbeat.
-- The memory test used fake AI providers and local files. The real SDKs add some memory, so watch the first real analyses.
+- The memory test used fake AI providers. The real SDKs add some memory, so watch the first real analyses.
 
 ## Vercel (frontend)
 

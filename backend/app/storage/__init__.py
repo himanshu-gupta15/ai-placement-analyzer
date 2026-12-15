@@ -1,4 +1,5 @@
-"""File storage behind one interface: local disk (development) or S3-compatible."""
+"""File storage behind one interface: local disk (development), S3-compatible, or
+PostgreSQL (small demo deployments)."""
 
 from app.storage.base import (
     FileStorage,

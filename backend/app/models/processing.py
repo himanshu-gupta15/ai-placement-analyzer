@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     text,
 )
@@ -175,3 +176,20 @@ class FileDeletion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
         Integer, nullable=False, default=0, server_default=text("0")
     )
     last_error: Mapped[str | None] = mapped_column(String(64))
+
+
+class StoredFile(Base):
+    """File contents when STORAGE_BACKEND=database; used only by `app.storage.database`.
+
+    No user FK, like every storage backend: files are owned through the document that
+    holds the key, and removed through the `file_deletions` outbox.
+    """
+
+    __tablename__ = "stored_files"
+
+    key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    content_type: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )

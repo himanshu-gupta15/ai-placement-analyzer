@@ -1,6 +1,6 @@
-# Render Blueprint for a free demo: the API and the worker share one free web service.
-# PostgreSQL (Neon), Redis (Upstash), file storage (S3-compatible) and email (SMTP on port
-# 2525) are external free accounts. The normal production setup is render.yaml; limits of
+# Render Blueprint for a free demo: the API, the worker and a private Redis share one free
+# web service. PostgreSQL (Neon), email (SMTP on port 2525) and the AI provider are
+# external free accounts; uploads are stored in PostgreSQL. The normal production setup is render.yaml; limits of
 # this one and step-by-step instructions: docs/DEPLOYMENT.md ("Free demo deployment").
 #
 # Values marked `sync: false` are entered in the Render dashboard when the Blueprint is
@@ -22,7 +22,7 @@ services:
     plan: free
     autoDeploy: false
     # Liveness, not readiness: frequent readiness checks would use up the free database
-    # and Redis allowances.
+    # allowance.
     healthCheckPath: /api/v1/health/live
     envVars:
       - key: JWT_SECRET_KEY
@@ -45,18 +45,20 @@ services:
         value: "2"
       - key: RETRIEVAL_MIN_SIMILARITY
         value: "0.3"
+      # Uploads live in the database, so no object storage account is needed.
       - key: STORAGE_BACKEND
-        value: "s3"
-      - key: S3_FORCE_PATH_STYLE
-        value: "true"
+        value: "database"
+      # A loopback URL makes app.all_in_one run a private Redis inside the container.
+      - key: REDIS_URL
+        value: "redis://127.0.0.1:6379/0"
       - key: SMTP_STARTTLS
         value: "true"
       # One small instance: few jobs at a time.
       - key: WORKER_MAX_JOBS
         value: "2"
-      # Upstash's free plan is limited per command.
+      # Fewer wake-ups than the default 0.5 on a tenth of a CPU.
       - key: WORKER_POLL_DELAY_S
-        value: "5"
+        value: "1"
       # Keeps glibc from holding freed memory in many arenas.
       - key: MALLOC_ARENA_MAX
         value: "2"
@@ -65,8 +67,6 @@ services:
         value: "2525"
       # --- Entered in the dashboard
       - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
         sync: false
       - key: FRONTEND_URL
         sync: false
@@ -85,16 +85,6 @@ services:
       - key: OPENAI_API_KEY
         sync: false
       - key: GOOGLE_API_KEY
-        sync: false
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_REGION
-        sync: false
-      - key: S3_ENDPOINT_URL
-        sync: false
-      - key: S3_ACCESS_KEY_ID
-        sync: false
-      - key: S3_SECRET_ACCESS_KEY
         sync: false
       - key: SMTP_HOST
         sync: false
