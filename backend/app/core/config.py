@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     queue_name: str = "apa:queue"
     worker_max_jobs: int = Field(default=10, ge=1)
     worker_job_timeout_s: int = Field(default=600, ge=10)
+    # How often the worker looks for new jobs. Each look is a Redis command, so raise it
+    # where Redis is billed or limited per command; new jobs then start later.
+    worker_poll_delay_s: float = Field(default=0.5, ge=0.1, le=30)
     # On SIGTERM the worker stops taking jobs and lets running ones finish for this long
     # before cancelling them (cancelled jobs are retried). Keep it below the platform's
     # stop timeout (docker compose: stop_grace_period).

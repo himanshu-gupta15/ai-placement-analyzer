@@ -50,6 +50,9 @@ COPY --from=builder /opt/venv /opt/venv
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+# Bytecode at build time: the runtime user cannot write it, and compiling on every start
+# is slow on small instances.
+RUN python -m compileall -q app migrations
 
 USER app:app
 EXPOSE 8000

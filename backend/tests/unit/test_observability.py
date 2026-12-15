@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import importlib
-import sys
 import uuid
-from collections.abc import Iterator
 from types import ModuleType
 from typing import Any
 
@@ -20,34 +17,9 @@ from langchain_core.outputs import ChatGeneration, LLMResult
 from app.ai.providers import create_chat_model
 from app.ai.telemetry import LLMTelemetry, token_usage
 from app.core import metrics
-from app.core.config import ConfigurationError, get_settings
+from app.core.config import ConfigurationError
 from app.main import create_app
-from tests.conftest import PRODUCTION_OVERRIDES, TEST_ENV, make_settings
-
-WORKER_MODULE = "app.tasks.worker"
-
-
-@pytest.fixture
-def worker(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
-    """The worker module, which reads settings when imported.
-
-    Unit tests have no .env (CI): give the import a test environment, and un-import the
-    module afterwards so integration tests import it again with their own settings.
-    """
-    imported_before = WORKER_MODULE in sys.modules
-    if not imported_before:
-        env = {
-            **TEST_ENV,
-            "DATABASE_URL": "postgresql+asyncpg://user:pass@127.0.0.1:1/unit",
-            "REDIS_URL": "redis://127.0.0.1:1/0",
-        }
-        for key, value in env.items():
-            monkeypatch.setenv(key, value)
-        get_settings.cache_clear()
-    yield importlib.import_module(WORKER_MODULE)
-    if not imported_before:
-        sys.modules.pop(WORKER_MODULE, None)
-        get_settings.cache_clear()
+from tests.conftest import PRODUCTION_OVERRIDES, make_settings
 
 
 def _value(name: str, labels: dict[str, str] | None = None) -> float:

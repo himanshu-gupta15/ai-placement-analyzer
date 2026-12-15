@@ -136,6 +136,6 @@ async def test_advanced_ai_migration_objects(engine: AsyncEngine) -> None:
 def test_migrations_accept_libpq_options_in_the_url(migrated_db: str) -> None:
     # Managed Postgres URLs carry ?sslmode=...; the migration engine must pass it to
     # asyncpg's DSN parser (SQLAlchemy's dialect would reject it as a keyword argument).
-    url = f"{migrated_db}?sslmode=disable"
+    url = f"{migrated_db}?sslmode=disable&channel_binding=prefer"
     in_thread(command.upgrade, alembic_config(url), "head")
     in_thread(command.current, alembic_config(url))

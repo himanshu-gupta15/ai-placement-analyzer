@@ -9,6 +9,7 @@ jobs follow the same one-transaction-per-unit-of-work rule as HTTP requests.
 
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 from typing import Any, ClassVar
 
@@ -121,6 +122,19 @@ async def on_job_end(ctx: dict[str, Any]) -> None:
     structlog.contextvars.unbind_contextvars("job_id", "job_try")
 
 
+def heartbeat_interval(poll_delay_s: float) -> float:
+    """Seconds between heartbeats, about 30.
+
+    ARQ writes the heartbeat on the first poll after this interval and lets the key
+    expire one second after it. With slow polling, 30 s would expire between two polls
+    and the worker would look down; half a second below a multiple of the poll delay
+    always lands on the next poll in time.
+    """
+    if poll_delay_s <= 0.5:
+        return 30.0
+    return math.ceil(30 / poll_delay_s) * poll_delay_s - 0.5
+
+
 # Every job is wrapped for metrics (outcome and run time); names are unchanged.
 _jobs = {
     fn.__name__: instrumented(fn)
@@ -159,5 +173,6 @@ class WorkerSettings:
     # PROCESSING_MAX_ATTEMPTS (its attempt budget is enforced in the database).
     max_tries: int = max(4, _settings.processing_max_attempts + 1)
     keep_result: int = 3600
-    health_check_interval: int = 30
+    poll_delay: float = _settings.worker_poll_delay_s
+    health_check_interval: float = heartbeat_interval(_settings.worker_poll_delay_s)
     health_check_key: str = f"{_settings.queue_name}:health-check"

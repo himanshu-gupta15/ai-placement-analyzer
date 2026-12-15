@@ -59,7 +59,7 @@ jobs:
         id: config
         run: |
           missing=()
-          for name in RENDER_API_KEY VERCEL_TOKEN RENDER_API_SERVICE_ID RENDER_WORKER_SERVICE_ID \
+          for name in RENDER_API_KEY VERCEL_TOKEN RENDER_API_SERVICE_ID \
                       VERCEL_ORG_ID VERCEL_PROJECT_ID PRODUCTION_URL; do
             [ -n "${!name}" ] || missing+=("$name")
           done
@@ -79,8 +79,12 @@ jobs:
         if: steps.config.outputs.ready == 'true'
         run: .github/scripts/render-deploy.sh "$RENDER_API_SERVICE_ID" "$COMMIT"
 
+      - name: No separate worker
+        if: steps.config.outputs.ready == 'true' && env.RENDER_WORKER_SERVICE_ID == ''
+        run: echo "::notice::RENDER_WORKER_SERVICE_ID is not set. Correct only when the API service also runs the worker (render.free.yaml)."
+
       - name: Deploy the worker
-        if: steps.config.outputs.ready == 'true'
+        if: steps.config.outputs.ready == 'true' && env.RENDER_WORKER_SERVICE_ID != ''
         run: .github/scripts/render-deploy.sh "$RENDER_WORKER_SERVICE_ID" "$COMMIT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
