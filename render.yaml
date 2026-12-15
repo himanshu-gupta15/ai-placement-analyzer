@@ -28,6 +28,43 @@ services:
     healthCheckPath: /api/v1/health/ready
     envVars:
       - fromGroup: apa-backend
+      # Entered in the dashboard (see the notes in the apa-backend group below).
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        sync: false
+      - key: EMBEDDING_MODEL
+        sync: false
+      - key: EMBEDDING_DIM
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: apa-db
@@ -50,6 +87,97 @@ services:
     autoDeploy: false
     envVars:
       - fromGroup: apa-backend
+      # Copied from the API service, so each value is entered once.
+      - key: FRONTEND_URL
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: FRONTEND_URL
+      - key: CORS_ORIGINS
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: CORS_ORIGINS
+      - key: LLM_PROVIDER
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: LLM_PROVIDER
+      - key: LLM_MODEL
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: LLM_MODEL
+      - key: EMBEDDING_PROVIDER
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: EMBEDDING_PROVIDER
+      - key: EMBEDDING_MODEL
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: EMBEDDING_MODEL
+      - key: EMBEDDING_DIM
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: EMBEDDING_DIM
+      - key: OPENAI_API_KEY
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: OPENAI_API_KEY
+      - key: GOOGLE_API_KEY
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: GOOGLE_API_KEY
+      - key: S3_BUCKET
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: S3_BUCKET
+      - key: S3_REGION
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: S3_REGION
+      - key: S3_ENDPOINT_URL
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: S3_ENDPOINT_URL
+      - key: S3_ACCESS_KEY_ID
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: S3_ACCESS_KEY_ID
+      - key: S3_SECRET_ACCESS_KEY
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: S3_SECRET_ACCESS_KEY
+      - key: SMTP_HOST
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: SMTP_HOST
+      - key: SMTP_USERNAME
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: SMTP_USERNAME
+      - key: SMTP_PASSWORD
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: SMTP_PASSWORD
+      - key: MAIL_FROM
+        fromService:
+          type: web
+          name: apa-api
+          envVarKey: MAIL_FROM
       - key: DATABASE_URL
         fromDatabase:
           name: apa-db
@@ -80,6 +208,7 @@ databases:
     ipAllowList: []
 
 envVarGroups:
+  # Render ignores `sync: false` in groups, so dashboard values are on the services above.
   - name: apa-backend
     envVars:
       - key: ENV
@@ -90,10 +219,6 @@ envVarGroups:
         value: INFO
       # The public site, e.g. https://app.example.com (Vercel domain). Used for CORS and
       # in email links. Must be https.
-      - key: FRONTEND_URL
-        sync: false
-      - key: CORS_ORIGINS
-        sync: false
       # Render's proxy sets X-Forwarded-For; trust it so per-IP rate limits see clients.
       - key: FORWARDED_ALLOW_IPS
         value: "*"
@@ -109,46 +234,14 @@ envVarGroups:
       - key: DB_MAX_OVERFLOW
         value: "5"
       # --- AI providers (choose openai or gemini; see .env.example for models)
-      - key: LLM_PROVIDER
-        sync: false
-      - key: LLM_MODEL
-        sync: false
-      - key: EMBEDDING_PROVIDER
-        sync: false
-      - key: EMBEDDING_MODEL
-        sync: false
-      - key: EMBEDDING_DIM
-        sync: false
       - key: RETRIEVAL_MIN_SIMILARITY
         value: "0.3"
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: GOOGLE_API_KEY
-        sync: false
       # --- File storage: Render services don't share disks, so the API and the worker
       # need S3-compatible object storage (AWS S3, Cloudflare R2, MinIO, ...).
       - key: STORAGE_BACKEND
         value: s3
-      - key: S3_BUCKET
-        sync: false
-      - key: S3_REGION
-        sync: false
-      - key: S3_ENDPOINT_URL
-        sync: false
-      - key: S3_ACCESS_KEY_ID
-        sync: false
-      - key: S3_SECRET_ACCESS_KEY
-        sync: false
       # --- Outgoing email (any SMTP provider; production requires TLS)
-      - key: SMTP_HOST
-        sync: false
       - key: SMTP_PORT
         value: "587"
       - key: SMTP_STARTTLS
         value: "true"
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: MAIL_FROM
-        sync: false

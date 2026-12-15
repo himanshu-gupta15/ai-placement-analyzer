@@ -436,5 +436,6 @@ Implemented in Phase 8 in `frontend/` (Next.js 16 App Router, React 19, TypeScri
 Production topology, managed services, environment variables, migrations, backups, monitoring and the go-live checklist: [DEPLOYMENT.md](DEPLOYMENT.md). In short:
 
 - The frontend is deployed to Vercel. The API and the worker run as two Render services from the same backend image, with migrations as the API's pre-deploy command. Postgres with pgvector, Redis (`noeviction`), S3 and SMTP are managed services.
+- A free demo variant (`render.free.yaml`) runs the API and the worker as two processes in one container, supervised by `app/all_in_one.py`. It trades independent scaling and always-on jobs for zero cost; the code paths are the same.
 - Deploys run only from `main`, after CI passes, in a protected GitHub environment. The workflow skips with a warning when its secrets are absent, so it never deploys with placeholder credentials.
 - Schema changes follow expand/contract so that the old release keeps working while the migration runs.

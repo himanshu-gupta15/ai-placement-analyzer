@@ -40,8 +40,13 @@ def asyncpg_dsn(database_url: str) -> str:
     which managed Postgres URLs usually carry; SQLAlchemy's asyncpg dialect would pass
     them through as unknown keyword arguments. Every engine here therefore connects
     through `asyncpg.connect(dsn)`.
+
+    `channel_binding` (in the URLs Neon hands out) is dropped: asyncpg does not know it
+    and would send it to the server as a setting, which refuses the connection. TLS is
+    still controlled by `sslmode`.
     """
-    return make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    url = make_url(database_url).difference_update_query(["channel_binding"])
+    return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 def create_engine(settings: Settings, *, database_url: str | None = None) -> AsyncEngine:

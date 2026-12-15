@@ -1,0 +1,106 @@
+# Render Blueprint for a free demo: the API and the worker share one free web service.
+# PostgreSQL (Neon), Redis (Upstash), file storage (S3-compatible) and email (SMTP on port
+# 2525) are external free accounts. The normal production setup is render.yaml; limits of
+# this one and step-by-step instructions: docs/DEPLOYMENT.md ("Free demo deployment").
+#
+# Values marked `sync: false` are entered in the Render dashboard when the Blueprint is
+# first applied; nothing secret is stored in this file.
+
+previews:
+  generation: off
+
+services:
+  - type: web
+    name: apa-demo
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Migrations, then API + worker (pre-deploy commands are not available on free plans).
+    dockerCommand: python -m app.all_in_one
+    region: oregon
+    plan: free
+    autoDeploy: false
+    # Liveness, not readiness: frequent readiness checks would use up the free database
+    # and Redis allowances.
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: ENV
+        value: "production"
+      - key: LOG_JSON
+        value: "true"
+      - key: LOG_LEVEL
+        value: "INFO"
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      - key: RETRIEVAL_MIN_SIMILARITY
+        value: "0.3"
+      - key: STORAGE_BACKEND
+        value: "s3"
+      - key: S3_FORCE_PATH_STYLE
+        value: "true"
+      - key: SMTP_STARTTLS
+        value: "true"
+      # One small instance: few jobs at a time.
+      - key: WORKER_MAX_JOBS
+        value: "2"
+      # Upstash's free plan is limited per command.
+      - key: WORKER_POLL_DELAY_S
+        value: "5"
+      # Keeps glibc from holding freed memory in many arenas.
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      # Free services cannot use ports 25, 465 or 587.
+      - key: SMTP_PORT
+        value: "2525"
+      # --- Entered in the dashboard
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: EMBEDDING_PROVIDER
+        sync: false
+      - key: EMBEDDING_MODEL
+        sync: false
+      - key: EMBEDDING_DIM
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false

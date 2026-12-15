@@ -220,7 +220,7 @@ frontend/
   Dockerfile, vercel.json
 .github/          workflows/ci.yml (PR checks), workflows/deploy.yml (gated production deploy), scripts/, dependabot.yml
 docs/             ARCHITECTURE, API, AUTH, DOCUMENT_PROCESSING, EMBEDDINGS, RAG, SCORING, ANALYSIS, ADVANCED_AI_FEATURES, SECURITY, TESTING, DEPLOYMENT
-docker-compose.yml, .env.example, render.yaml (Render Blueprint)
+docker-compose.yml, .env.example, render.yaml (Render Blueprint), render.free.yaml (free single-service demo)
 ```
 
 ## Security notes
