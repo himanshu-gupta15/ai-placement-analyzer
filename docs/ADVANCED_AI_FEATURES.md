@@ -135,6 +135,9 @@ Each milestone stores:
   4. Checks that the session is `active` (409 `SESSION_NOT_ACTIVE`) and the response is `pending` (409 `ANSWER_ALREADY_SUBMITTED`).
   5. Store the answer, evaluate it, then advance.
   - Concurrent submissions of the same answer are serialized: exactly one succeeds and creates exactly one next question.
+- **Spoken answers:** the answer box can be filled by voice. The browser's own speech recognition turns speech into text, the user can edit it, and the text goes through the same endpoint and validation as a typed answer.
+  - The server never receives audio. The browser may send it to its vendor's speech service, and the page says so.
+  - This was chosen over uploading audio for transcription because it adds no cost, no server load and no recordings to store. The trade-off is that browsers without speech recognition (Firefox) only get typing.
 - **Follow-ups:**
   - After an evaluated main question, the evaluator's `follow_up_question` (from the LLM, or the bank's scripted follow-up for the heuristic) is asked next, if the session's follow-up budget allows. The budget is `min(3, questions // 2)`.
   - There is at most one follow-up per main question. Follow-ups are linked by `parent_response_id`.

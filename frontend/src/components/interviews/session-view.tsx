@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, Download, Flag, Loader2, RotateCcw, SkipForward, Trash2, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, Flag, Loader2, Mic, RotateCcw, SkipForward, Square, Trash2, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useState } from "react";
@@ -17,10 +17,12 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
+import { useSpeechInput } from "@/hooks/use-speech-input";
 import { interviews } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/errors";
 import type { AnsweredQuestion, SessionDetailResponse } from "@/lib/api/types";
 import { keys } from "@/lib/query";
+import { appendSpeech } from "@/lib/speech";
 
 function List({ title, items }: { title: string; items: string[] }) {
   if (!items.length) return null;
@@ -146,6 +148,10 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
   const queryClient = useQueryClient();
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState<null | "answer" | "skip" | "finish" | "retry">(null);
+  const voice = useSpeechInput({
+    onText: (text) => setAnswer((prev) => appendSpeech(prev, text, ANSWER_MAX_CHARS)),
+    onError: (message) => toast.error(message),
+  });
   const session = useQuery({ queryKey: keys.session(id), queryFn: () => interviews.session(id) });
 
   if (session.isError) return <ErrorState error={session.error} onRetry={() => session.refetch()} />;
@@ -154,7 +160,11 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
   const current = s.current;
   const active = s.status === "active";
 
+  // What will be submitted: includes words the browser heard but hasn't settled yet.
+  const fullAnswer = appendSpeech(answer, voice.interim, ANSWER_MAX_CHARS);
+
   const run = async (kind: NonNullable<typeof busy>, fn: () => Promise<SessionDetailResponse>, after?: () => void) => {
+    voice.cancel();
     setBusy(kind);
     try {
       const next = await fn();
@@ -174,8 +184,9 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!current) return;
-    const text = answer.trim();
-    if (!text) return toast.error("Write an answer, or skip the question.");
+    const text = fullAnswer.trim();
+    if (!text) return toast.error("Write or speak an answer, or skip the question.");
+    setAnswer(fullAnswer);
     run("answer", () => interviews.answer(id, current.response_id, text), () => setAnswer(""));
   };
 
@@ -266,12 +277,34 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
                 onChange={(e) => setAnswer(e.target.value)}
                 placeholder="Answer as you would out loud: explain your reasoning, trade-offs and an example."
               />
+              {voice.listening || voice.interim ? (
+                <p className="text-sm text-muted-foreground">
+                  <span className="mr-2 inline-block size-2 animate-pulse rounded-full bg-destructive" aria-hidden />
+                  {voice.interim || "Listening… speak your answer."}
+                </p>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                {voice.supported
+                  ? "Speaking turns your voice into text you can edit before submitting. Your browser does this and may send the audio to its own speech service; we only receive the text you submit."
+                  : "Voice answers aren't available in this browser. Try the latest Chrome, Edge or Safari."}
+              </p>
             </CardContent>
             <CardFooter className="mt-4 flex flex-wrap gap-2">
-              <Button type="submit" disabled={busy !== null || !answer.trim()}>
+              <Button type="submit" disabled={busy !== null || !fullAnswer.trim()}>
                 {busy === "answer" ? <Loader2 className="animate-spin" aria-hidden /> : <CheckCircle2 aria-hidden />}
                 {busy === "answer" ? "Evaluating…" : "Submit answer"}
               </Button>
+              {voice.supported ? (
+                <Button
+                  type="button"
+                  variant={voice.listening ? "destructive" : "outline"}
+                  disabled={busy !== null}
+                  onClick={voice.listening ? voice.stop : voice.start}
+                >
+                  {voice.listening ? <Square aria-hidden /> : <Mic aria-hidden />}
+                  {voice.listening ? "Stop speaking" : "Speak answer"}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
