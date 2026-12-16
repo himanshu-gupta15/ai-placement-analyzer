@@ -378,7 +378,7 @@ Full audit: [SECURITY.md](SECURITY.md).
   Every per-user list query is served by a `(user_id, created_at DESC)` (or similar) index. Nothing needed optimising, so no performance change was made. AI calls dominate wall-clock time and run in the worker or behind long client timeouts.
 - **Cost control.**
   - Hourly per-user limits apply to every AI-backed action (§11).
-  - LLM input is capped (`LLM_MAX_INPUT_CHARS`), and generated output is capped per call (`LLM_MAX_OUTPUT_TOKENS`, default 2048).
+  - LLM input is capped (`LLM_MAX_INPUT_CHARS`), and generated output is capped per call (`LLM_MAX_OUTPUT_TOKENS`, default 16384). An answer that hits the cap is cut off and unusable; `llm_call` logs its `finish_reason`.
   - Identical analyses are reused instead of re-run (input hash plus `Idempotency-Key`), and embeddings are only recomputed when content or the model changes.
   - Token usage is visible per model in `llm_tokens_total`.
   - Offline fake providers make development and tests free.

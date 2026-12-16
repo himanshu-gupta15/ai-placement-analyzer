@@ -141,8 +141,9 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_s: float = Field(default=60.0, gt=0)
     llm_max_retries: int = Field(default=3, ge=0, le=10)
-    # Cost control: hard cap on generated tokens per LLM call.
-    llm_max_output_tokens: int = Field(default=2048, ge=256, le=16_384)
+    # Cost control: hard cap on generated tokens per LLM call. An answer that hits it is
+    # cut off and unusable, and a dense one-page resume already needs about 4,000.
+    llm_max_output_tokens: int = Field(default=16_384, ge=256, le=16_384)
     openai_api_key: SecretStr | None = None
     google_api_key: SecretStr | None = None
     huggingface_api_key: SecretStr | None = None

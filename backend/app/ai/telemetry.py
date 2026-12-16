@@ -36,6 +36,18 @@ def token_usage(response: LLMResult) -> tuple[int | None, int | None]:
     return None, None
 
 
+def finish_reason(response: LLMResult) -> str | None:
+    """Why the model stopped, e.g. STOP, or MAX_TOKENS/length for a cut-off answer."""
+    for generations in response.generations:
+        for generation in generations:
+            if isinstance(generation, ChatGeneration):
+                metadata = getattr(generation.message, "response_metadata", None) or {}
+                reason = metadata.get("finish_reason")
+                if reason:
+                    return str(reason)
+    return None
+
+
 class LLMTelemetry(AsyncCallbackHandler):
     """Times each LLM run by run id and reports it once it ends or fails."""
 
@@ -79,6 +91,7 @@ class LLMTelemetry(AsyncCallbackHandler):
             latency_ms=None if elapsed is None else round(elapsed * 1000, 1),
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            finish_reason=finish_reason(response),
         )
 
     async def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
