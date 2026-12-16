@@ -284,6 +284,7 @@ class DocumentProcessor:
             attempt=claim.attempt,
             stage=stage.value,
             error_type=type(exc).__name__,
+            detail=exc.detail if isinstance(exc, AIExtractionError) else None,
         )
         if claim.attempt >= self._settings.processing_max_attempts:
             await self._fail(document_type, claim, code, message, True, stage)

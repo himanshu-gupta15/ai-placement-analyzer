@@ -9,9 +9,11 @@ import pytest
 
 from app.ai.extraction import AIExtractionError, LangChainExtractor, classify_provider_error
 from app.ai.heuristic import extract_job_heuristically, extract_resume_heuristically
+from app.ai.schemas.common import MAX_EVIDENCE_CHARS
 from app.ai.schemas.job import JobExtraction
 from app.ai.schemas.resume import ResumeExtraction
 from app.ai.verification import verify_job, verify_resume
+from app.core.config import Settings
 from app.documents.evidence import EvidenceIndex
 from app.documents.extract import extract_document
 from app.documents.normalize import normalize_pages
@@ -57,6 +59,31 @@ async def test_structured_resume_output_is_parsed() -> None:
     prompt = "\n".join(str(m.content) for m in model.seen_prompts[0])
     assert "<document>" in prompt and "Priya Raman" in prompt
     assert model.tool_name == "ResumeExtraction"
+
+
+async def test_an_over_long_quote_is_clipped_instead_of_failing_the_resume() -> None:
+    text = "Built a placement portal. " + "It tracks applications and interviews. " * 30
+    invented = "Led a team of forty engineers at a company never mentioned here. " * 15
+    extractor, _ = _extractor(
+        {
+            "projects": [
+                {"name": "Portal", "evidence": text},
+                {"name": "Invented", "evidence": invented},
+            ]
+        }
+    )
+    result = await extractor.extract_resume(text)
+    quote = result.projects[0].evidence
+    assert len(quote) <= MAX_EVIDENCE_CHARS and text.startswith(quote)
+    # Clipping does not weaken the guard: the invented quote is still not in the document.
+    verified, stats = verify_resume(result, _index(text), text)
+    assert len(verified["projects"]) == 1
+    assert stats.dropped == {"projects": 1}
+
+
+def test_default_output_cap_fits_a_dense_resume() -> None:
+    # A real one-page resume needed about 4,100 tokens; at 2,048 every answer was cut off.
+    assert Settings.model_fields["llm_max_output_tokens"].default >= 8192
 
 
 async def test_document_cannot_close_its_own_delimiter() -> None:

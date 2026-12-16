@@ -154,6 +154,16 @@ async def test_llm_calls_are_timed_and_token_counted_without_content() -> None:
     assert _value("llm_tokens_total", {"model": model_name, "kind": "output"}) == 9
 
 
+async def test_a_cut_off_answer_is_visible_in_the_llm_log() -> None:
+    reply = AIMessage(content="SECRET", response_metadata={"finish_reason": "MAX_TOKENS"})
+    model = GenericFakeChatModel(messages=iter([reply]), callbacks=[LLMTelemetry("m")])
+    with structlog.testing.capture_logs() as logs:
+        await model.ainvoke("hi")
+    event = next(e for e in logs if e["event"] == "llm_call")
+    assert event["finish_reason"] == "MAX_TOKENS"
+    assert "SECRET" not in repr(logs)
+
+
 async def test_llm_errors_are_reported_by_type_only() -> None:
     model_name = f"telemetry-err-{uuid.uuid4().hex[:6]}"
     handler = LLMTelemetry(model_name)
