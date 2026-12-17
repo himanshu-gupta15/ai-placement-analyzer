@@ -60,7 +60,7 @@ function Milestone({ roadmapId, m, onChanged }: { roadmapId: string; m: Mileston
   };
 
   return (
-    <li className="rounded-lg border p-4">
+    <li className="rounded-xl border bg-card p-4">
       <div className="flex flex-wrap items-start gap-3">
         <Button
           variant="ghost"
@@ -240,7 +240,7 @@ export function RoadmapDetailView({ params }: { params: Promise<{ id: string }> 
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/roadmaps"><ArrowLeft aria-hidden /> Roadmaps</Link>
       </Button>
       <PageHeader

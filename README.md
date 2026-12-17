@@ -6,7 +6,7 @@ It gives you a score out of 100 that you can trace back to lines in your resume,
 
 **Live demo: [ai-placement-analyzer-hg.vercel.app](https://ai-placement-analyzer-hg.vercel.app)** (runs on free hosting; see [what to expect](#live-demo))
 
-![An analysis: match score, score breakdown and resume readability checks](docs/images/analysis.png)
+![An analysis: match score, score breakdown and skills with quotes from the resume](docs/images/analysis.png)
 
 ## Contents
 
@@ -252,7 +252,7 @@ cd .. && docker compose up -d --build --wait       # the full app, for end-to-en
 cd frontend && E2E_BASE_URL=http://localhost:3000 npm run test:e2e
 ```
 
-There are 680 backend tests and 48 frontend tests, plus end-to-end tests that use the app like a real user. They include checks that one user can't see another's data. Tests use fake AI, so they cost nothing. GitHub Actions runs them on every pull request.
+There are 680 backend tests and 50 frontend tests, plus end-to-end tests that use the app like a real user. They include checks that one user can't see another's data. Tests use fake AI, so they cost nothing. GitHub Actions runs them on every pull request.
 
 The backend tests erase and rebuild a separate test database, never your development one. Full guide: [TESTING.md](docs/TESTING.md).
 

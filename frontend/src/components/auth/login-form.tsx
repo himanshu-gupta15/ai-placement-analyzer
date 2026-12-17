@@ -91,7 +91,7 @@ export function LoginForm() {
             {...form.register("password")}
           />
           <div className="flex justify-end">
-            <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+            <Link href="/forgot-password" className="text-sm text-brand hover:underline">
               Forgot password?
             </Link>
           </div>
@@ -102,7 +102,7 @@ export function LoginForm() {
         </form>
         <p className="text-center text-sm text-muted-foreground">
           New here?{" "}
-          <Link href="/register" className="text-primary hover:underline">
+          <Link href="/register" className="text-brand hover:underline">
             Create an account
           </Link>
         </p>

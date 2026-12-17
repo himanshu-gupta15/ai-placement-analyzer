@@ -41,6 +41,13 @@ export function scoreBand(score: number): { label: string; tone: "good" | "warni
   return { label: "Weak match", tone: "critical" };
 }
 
+/** Chart colour for each score band. */
+export const BAND_COLOR = {
+  good: "var(--viz-good)",
+  warning: "var(--viz-warning)",
+  critical: "var(--viz-critical)",
+} as const;
+
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;

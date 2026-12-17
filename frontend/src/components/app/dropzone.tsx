@@ -59,15 +59,15 @@ export function Dropzone({
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
-        dragging ? "border-primary bg-primary/5" : "border-border",
+        "flex flex-col items-center justify-center rounded-xl border-2 border-dashed bg-card px-6 py-10 text-center transition-colors",
+        dragging ? "border-brand bg-brand/5" : "border-border",
         disabled && "opacity-60",
       )}
     >
       <UploadCloud className="mb-3 size-8 text-muted-foreground" aria-hidden />
       <label htmlFor={inputId} className="cursor-pointer text-sm font-medium">
         {label.split("browse")[0]}
-        <span className="text-primary underline-offset-4 hover:underline">browse</span>
+        <span className="text-brand underline-offset-4 hover:underline">browse</span>
       </label>
       <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
       <input

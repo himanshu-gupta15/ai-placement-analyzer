@@ -203,7 +203,7 @@ function QuestionCard({ q, onChange }: { q: QuestionResponse; onChange: () => vo
             aria-label={q.is_saved ? "Remove from saved" : "Save question"}
             onClick={() => toggle({ is_saved: !q.is_saved })}
           >
-            {q.is_saved ? <BookmarkCheck className="text-primary" aria-hidden /> : <Bookmark aria-hidden />}
+            {q.is_saved ? <BookmarkCheck className="text-brand" aria-hidden /> : <Bookmark aria-hidden />}
           </Button>
           <Button
             variant="ghost"
