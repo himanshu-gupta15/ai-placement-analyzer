@@ -1,5 +1,7 @@
 # AI Placement Analyzer
 
+[![CI](https://github.com/himanshu-gupta15/ai-placement-analyzer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/himanshu-gupta15/ai-placement-analyzer/actions/workflows/ci.yml)
+
 **Upload your resume, add a job description, and see how well they match, what you're missing, and how to prepare.**
 
 It gives you a score out of 100 that you can trace back to lines in your resume, a learning plan for the missing skills, and mock interviews with feedback. It is built for students and job seekers preparing for placements.
@@ -10,9 +12,9 @@ It gives you a score out of 100 that you can trace back to lines in your resume,
 
 ## Contents
 
-**Understand it:** [What it does](#what-it-does) · [How it works](#how-it-works) · [How the score is calculated](#how-the-score-is-calculated) · [How AI is used](#how-ai-is-used) · [Live demo](#live-demo)
+**Understand it:** [What it does](#what-it-does) · [Using the app](#using-the-app) · [How it works](#how-it-works) · [How the score is calculated](#how-the-score-is-calculated) · [How AI is used](#how-ai-is-used) · [Live demo](#live-demo)
 
-**Work on it:** [Tech stack](#tech-stack) · [Run it locally](#run-it-locally) · [Use a real AI model](#use-a-real-ai-model) · [Development](#development) · [Tests](#tests) · [Project structure](#project-structure) · [Deployment](#deployment) · [Security](#security) · [Known limits](#known-limits) · [Documentation](#documentation)
+**Work on it:** [Tech stack](#tech-stack) · [Run it locally](#run-it-locally) · [Use a real AI model](#use-a-real-ai-model) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Tests](#tests) · [Project structure](#project-structure) · [Deployment](#deployment) · [Security](#security) · [Known limits](#known-limits) · [Documentation](#documentation)
 
 ## What it does
 
@@ -32,6 +34,28 @@ You can also compare analyses or interviews side by side, download PDF reports, 
 | ![Mock interview with typed or spoken answers and feedback](docs/images/interview.png) | ![Learning roadmap with milestones and progress](docs/images/roadmap.png) |
 
 Scores and feedback are estimates to help you prepare. They are not hiring decisions.
+
+## Using the app
+
+![Dashboard with totals, score trend, practice progress and recent analyses](docs/images/dashboard.png)
+
+| Page | What you can do there |
+|---|---|
+| **Dashboard** | See your totals, how your scores change over time, practice progress and recent analyses |
+| **Resumes** | Upload a PDF or DOCX (up to 10 MB and 30 pages), check what was extracted, and add new versions |
+| **Job descriptions** | Paste or upload a job, then correct its list of required and preferred skills |
+| **Analyses** | Start an analysis, open a result, download it as a PDF, or compare 2 to 5 results |
+| **Roadmaps** | Follow your learning plan and track each milestone |
+| **Question library** | Generate practice questions for a job and mark the ones you've practised |
+| **Mock interviews** | Answer questions by typing or speaking, then read your feedback |
+| **Settings** | Change your name, theme or password, sign out other devices, or delete your account |
+
+**Tips for a useful result**
+
+- Upload a text-based PDF or a DOCX. If you can't select the text in your PDF, the app can't read it.
+- Check the job's skill list before you run the analysis, because the score depends on it.
+- Show skills in your projects or experience. A skill that is only listed gets half credit.
+- After improving your resume, upload it as a new version and run the analysis again to compare scores.
 
 ## How it works
 
@@ -170,6 +194,41 @@ To check your key and models with one real call, run `cd backend && uv run pytho
 
 If you already have documents, changing the embedding model means re-indexing them: see [EMBEDDINGS.md](docs/EMBEDDINGS.md).
 
+## Settings
+
+Settings live in `.env`. The defaults work for running locally, so you only need to change these for a specific reason:
+
+| Setting | What it controls |
+|---|---|
+| `LLM_PROVIDER`, `LLM_MODEL` | Which AI model reads documents and writes text. `fake` is the offline stand-in |
+| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_DIM` | Which model powers search by meaning |
+| `GOOGLE_API_KEY`, `OPENAI_API_KEY` | The key for the provider you chose |
+| `LLM_MAX_OUTPUT_TOKENS` | The longest AI answer allowed. If it's too low, long resumes fail |
+| `JWT_SECRET_KEY` | Signs login tokens. Use your own random value outside local development |
+| `DATABASE_URL`, `REDIS_URL` | Where the database and job queue are |
+| `STORAGE_BACKEND` | Where uploaded files are kept: `local`, `s3` or `database` |
+| `SMTP_*`, `MAIL_FROM` | How emails are sent. Locally, Mailpit catches them all |
+| `FRONTEND_URL` | The web app address used in email links |
+
+[.env.example](.env.example) lists every setting with comments. Never commit `.env`.
+
+## Troubleshooting
+
+Start with `docker compose ps` to see what is running, and `docker compose logs backend worker` for errors.
+
+| Problem | What to do |
+|---|---|
+| Docker says `.env` is missing | Run `cp .env.example .env` in the project folder |
+| A port is already in use | Stop the other program. Or set `FRONTEND_HOST_PORT`, `POSTGRES_HOST_PORT`, `REDIS_HOST_PORT` or `MAILPIT_WEB_PORT` in `.env`. If you change `FRONTEND_HOST_PORT`, update `FRONTEND_URL` too. The API always uses 8000 |
+| The app says you must verify your email | Open the link in Mailpit: http://localhost:8026 |
+| A document stays on "processing" | Check that `worker` is running: `docker compose logs worker` |
+| A document failed | Open it and choose **Retry processing** (resumes) or **Retry** (jobs). With a real AI model, also check your key and quota |
+| The app says your resume has no readable text | Export the resume again from Word or Google Docs instead of scanning it |
+| The results look too simple | You're using the offline stand-ins: [use a real AI model](#use-a-real-ai-model) |
+| The microphone button is missing or doesn't work | Use Chrome, Edge or Safari and allow the microphone. Typing always works |
+
+For a hosted copy, see the [deployment troubleshooting table](docs/DEPLOYMENT.md#troubleshooting).
+
 ## Development
 
 **Backend** (needs [uv](https://docs.astral.sh/uv/), which installs Python for you):
@@ -193,7 +252,7 @@ npm ci
 npm run dev                                    # http://localhost:3000
 ```
 
-**Configuration.** Every setting is listed with comments in [.env.example](.env.example) and checked at startup. `uv run python -m app.cli check-config` prints a safe summary without secret values.
+**Configuration.** Settings are checked at startup. `uv run python -m app.cli check-config` prints a safe summary without secret values.
 
 **Database changes.** After editing the models:
 
@@ -287,6 +346,17 @@ render.yaml         production hosting; render.free.yaml is the free demo
 ```
 
 A request goes `api` → `services` → `repositories` → `models`.
+
+**Where to look first**
+
+| To change | Open |
+|---|---|
+| Score weights and rules | `backend/app/ai/scoring/` |
+| The list of known skills | `backend/app/ai/skills/` |
+| AI instructions | `backend/app/ai/prompts/` |
+| An API endpoint | `backend/app/api/v1/` |
+| Colours, corners and shared styles | `frontend/src/app/globals.css` |
+| A page | `frontend/src/app/`, then its folder in `frontend/src/components/` |
 
 ## Deployment
 
