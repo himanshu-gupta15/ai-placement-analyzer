@@ -225,7 +225,7 @@ export function ResumeDetailView({ params }: { params: Promise<{ id: string }> }
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/resumes"><ArrowLeft aria-hidden /> Resumes</Link>
       </Button>
       <PageHeader
@@ -277,7 +277,7 @@ export function ResumeDetailView({ params }: { params: Promise<{ id: string }> }
                     type="button"
                     onClick={() => setSelected(v.id)}
                     aria-pressed={v.id === versionId}
-                    className={`w-full rounded-lg border p-3 text-left text-sm transition-colors ${v.id === versionId ? "border-primary bg-primary/5" : "hover:bg-muted"}`}
+                    className={`w-full rounded-lg border p-3 text-left text-sm transition-colors ${v.id === versionId ? "border-brand bg-brand/5" : "hover:bg-muted"}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium">Version {v.version_number}{v.id === r.current_version_id ? " (current)" : ""}</span>

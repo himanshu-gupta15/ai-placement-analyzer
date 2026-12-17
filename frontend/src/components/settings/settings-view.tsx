@@ -97,7 +97,7 @@ function Appearance() {
           className="grid gap-2 sm:grid-cols-3"
         >
           {options.map((o) => (
-            <Label key={o.value} htmlFor={`theme-${o.value}`} className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 font-normal has-[[data-state=checked]]:border-primary">
+            <Label key={o.value} htmlFor={`theme-${o.value}`} className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 font-normal has-[[data-state=checked]]:border-brand">
               <RadioGroupItem id={`theme-${o.value}`} value={o.value} />
               <o.icon className="size-4" aria-hidden /> {o.label}
             </Label>

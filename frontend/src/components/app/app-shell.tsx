@@ -12,6 +12,7 @@ import {
   Menu,
   MessagesSquare,
   Settings,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -41,16 +42,37 @@ import { errorMessage } from "@/lib/api/errors";
 import type { UserResponse } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
-const NAV = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/resumes", label: "Resumes", icon: FileText },
-  { href: "/jobs", label: "Job descriptions", icon: Briefcase },
-  { href: "/analyses", label: "Analyses", icon: BarChart3 },
-  { href: "/roadmaps", label: "Roadmaps", icon: Map },
-  { href: "/interviews/questions", label: "Question library", icon: ListChecks },
-  { href: "/interviews", label: "Mock interviews", icon: MessagesSquare },
-  { href: "/settings", label: "Settings", icon: Settings },
-] as const;
+interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+const NAV: { group: string | null; items: NavItem[] }[] = [
+  { group: null, items: [{ href: "/dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    group: "Documents",
+    items: [
+      { href: "/resumes", label: "Resumes", icon: FileText },
+      { href: "/jobs", label: "Job descriptions", icon: Briefcase },
+    ],
+  },
+  {
+    group: "Insights",
+    items: [
+      { href: "/analyses", label: "Analyses", icon: BarChart3 },
+      { href: "/roadmaps", label: "Roadmaps", icon: Map },
+    ],
+  },
+  {
+    group: "Practice",
+    items: [
+      { href: "/interviews/questions", label: "Question library", icon: ListChecks },
+      { href: "/interviews", label: "Mock interviews", icon: MessagesSquare },
+    ],
+  },
+  { group: "Account", items: [{ href: "/settings", label: "Settings", icon: Settings }] },
+];
 
 function isActive(pathname: string, href: string): boolean {
   if (href === "/interviews") {
@@ -66,27 +88,32 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 
 function NavList({ pathname, onNavigate }: { pathname: string | null; onNavigate?: () => void }) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
-      {NAV.map(({ href, label, icon: Icon }) => {
-        const active = pathname ? isActive(pathname, href) : false;
-        return (
-          <Link
-            key={href}
-            href={href}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-              active
-                ? "bg-primary/10 font-medium text-primary"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <Icon className="size-4" aria-hidden />
-            {label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Main" className="flex flex-col gap-4.5 pb-4">
+      {NAV.map(({ group, items }) => (
+        <div key={group ?? "home"} className="flex flex-col gap-0.5">
+          {group ? <p className="label-caps px-2.5 pb-1.5">{group}</p> : null}
+          {items.map(({ href, label, icon: Icon }) => {
+            const active = pathname ? isActive(pathname, href) : false;
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={onNavigate}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex h-8.5 items-center gap-2.5 rounded-[7px] px-2.5 text-[13.5px] transition-colors",
+                  active
+                    ? "bg-sidebar-accent font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }
@@ -96,6 +123,28 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
     <Suspense fallback={<NavList pathname={null} />}>
       <NavLinks onNavigate={onNavigate} />
     </Suspense>
+  );
+}
+
+function Breadcrumb() {
+  const pathname = usePathname();
+  const current = NAV.flatMap((g) => g.items).find((i) => isActive(pathname, i.href));
+  if (!current) return null;
+  const atRoot = pathname === current.href;
+  return (
+    <nav aria-label="Breadcrumb" className="hidden text-[13.5px] lg:block">
+      <ol className="flex items-center gap-3">
+        <li className="text-muted-foreground">Workspace</li>
+        <li aria-hidden className="text-border">/</li>
+        <li className="font-medium">
+          {atRoot ? (
+            <span aria-current="page">{current.label}</span>
+          ) : (
+            <Link href={current.href} className="hover:text-brand">{current.label}</Link>
+          )}
+        </li>
+      </ol>
+    </nav>
   );
 }
 
@@ -140,11 +189,11 @@ function UserMenu({ user }: { user: UserResponse }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="gap-2 px-2" aria-label="Account menu">
-          <span className="grid size-7 place-items-center rounded-full bg-primary/15 text-xs font-medium text-primary">
+        <Button variant="outline" className="h-8.5 gap-2 pr-2.5 pl-1" aria-label="Account menu">
+          <span className="grid size-6.5 place-items-center rounded-md bg-brand/10 text-[11px] font-semibold text-brand">
             {initials}
           </span>
-          <span className="hidden max-w-40 truncate text-sm sm:inline">{user.full_name}</span>
+          <span className="hidden max-w-40 truncate text-[13px] sm:inline">{user.full_name}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -203,17 +252,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r bg-sidebar px-3 py-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-3 py-4.5 lg:flex">
         <div className="mb-6 px-2">
           <Logo href="/dashboard" />
         </div>
         <Nav />
-        <p className="mt-auto px-3 text-xs text-muted-foreground">
+        <p className="mt-auto rounded-[10px] bg-muted p-3 text-xs leading-normal text-muted-foreground">
           Scores and feedback are estimates to help you prepare, not hiring decisions.
         </p>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card/85 px-4 backdrop-blur sm:px-8">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu">
@@ -230,12 +279,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="lg:hidden">
             <Logo href="/dashboard" />
           </div>
-          <div className="ml-auto flex items-center gap-1">
+          <Suspense fallback={null}>
+            <Breadcrumb />
+          </Suspense>
+          <div className="ml-auto flex items-center gap-2">
             <ThemeToggle onChange={saveTheme} />
             {me.data ? <UserMenu user={me.data} /> : <Skeleton className="h-8 w-28" />}
           </div>
         </header>
-        <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:py-8">
+        <main id="main" className="mx-auto w-full max-w-[1180px] flex-1 px-4 py-6 sm:px-8 lg:py-9">
           {me.isError ? (
             <ErrorState error={me.error} onRetry={() => me.refetch()} />
           ) : me.data ? (

@@ -43,7 +43,7 @@ export function RegisterForm() {
     return (
       <Card>
         <CardHeader className="items-center text-center">
-          <MailCheck className="mx-auto mb-2 size-10 text-primary" aria-hidden />
+          <MailCheck className="mx-auto mb-2 size-10 text-brand" aria-hidden />
           <CardTitle className="text-xl">Check your email</CardTitle>
           <CardDescription>
             If {sentTo} can be registered, we&apos;ve sent a verification link to it. Open it,
@@ -111,7 +111,7 @@ export function RegisterForm() {
         </form>
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}
-          <Link href="/login" className="text-primary hover:underline">
+          <Link href="/login" className="text-brand hover:underline">
             Log in
           </Link>
         </p>

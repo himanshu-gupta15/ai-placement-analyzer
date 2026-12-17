@@ -66,7 +66,7 @@ export function NewSessionView() {
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/interviews"><ArrowLeft aria-hidden /> Mock interviews</Link>
       </Button>
       <PageHeader title="New mock interview" />

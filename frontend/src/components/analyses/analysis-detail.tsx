@@ -2,8 +2,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   ArrowLeft,
+  ArrowUpRight,
   CheckCircle2,
   ChevronDown,
   CircleDashed,
@@ -12,7 +12,6 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
-  Target,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -22,8 +21,10 @@ import { use, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmButton, ErrorState, LoadingBlock, PageHeader, formatDate, humanize } from "@/components/app/common";
-import { ANALYSIS_STEPS, analysisTitle, resumeLabel, scoreBand, stepIndex } from "@/components/analyses/shared";
-import { HBarChart, MATCH_STATUS, StatusBar } from "@/components/charts/charts";
+import { BandBadge } from "@/components/analyses/band-badge";
+import { ANALYSIS_STEPS, BAND_COLOR, analysisTitle, resumeLabel, scoreBand, stepIndex } from "@/components/analyses/shared";
+import { MATCH_STATUS, ScoreMeters, StatusBar } from "@/components/charts/charts";
+import { ScoreRing } from "@/components/charts/score-ring";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,11 +44,6 @@ import { keys } from "@/lib/query";
 import { cn } from "@/lib/utils";
 
 const ACTIVE = new Set(["pending", "processing"]);
-const TONE = {
-  good: { icon: CheckCircle2, className: "text-success" },
-  warning: { icon: AlertTriangle, className: "text-warning" },
-  critical: { icon: XCircle, className: "text-destructive" },
-} as const;
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 } as const;
 const METHOD: Record<string, string> = {
   exact: "Exact match",
@@ -63,7 +59,7 @@ function Progress({ a }: { a: AnalysisDetailResponse }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Loader2 className="size-5 animate-spin text-primary" aria-hidden /> Analysing…
+          <Loader2 className="size-5 animate-spin text-brand" aria-hidden /> Analysing…
         </CardTitle>
         <CardDescription>This usually takes under a minute. You can leave this page; it keeps running.</CardDescription>
       </CardHeader>
@@ -75,7 +71,7 @@ function Progress({ a }: { a: AnalysisDetailResponse }) {
             const Icon = done ? CheckCircle2 : now ? Loader2 : CircleDashed;
             return (
               <li key={step.key} className={cn("flex items-center gap-2 text-sm", !done && !now && "text-muted-foreground")}>
-                <Icon className={cn("size-4", done && "text-success", now && "animate-spin text-primary")} aria-hidden />
+                <Icon className={cn("size-4", done && "text-success", now && "animate-spin text-brand")} aria-hidden />
                 <span>{step.label}</span>
                 <span className="sr-only">{done ? "(done)" : now ? "(in progress)" : "(waiting)"}</span>
               </li>
@@ -90,32 +86,23 @@ function Progress({ a }: { a: AnalysisDetailResponse }) {
 function ScoreHero({ a }: { a: AnalysisDetailResponse }) {
   const breakdown = readBreakdown(a.score_breakdown);
   const score = a.overall_score ?? 0;
-  const band = scoreBand(score);
-  const tone = TONE[band.tone];
   return (
-    <Card>
-      <CardContent className="grid gap-6 md:grid-cols-[auto_1fr] md:items-center">
-        <div className="text-center md:text-left">
-          <p className="text-sm text-muted-foreground">Match score</p>
-          <p className="text-6xl font-semibold tracking-tight tabular-nums">
-            {Math.round(score)}
-            <span className="text-2xl text-muted-foreground">/100</span>
-          </p>
-          <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium">
-            <tone.icon className={cn("size-4", tone.className)} aria-hidden /> {band.label}
-          </p>
-        </div>
-        <div className="space-y-3">
-          {a.summary ? <p className="text-pretty">{a.summary}</p> : null}
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+    <Card className="[--card-spacing:--spacing(7)]">
+      <CardContent className="grid justify-items-center gap-7 md:grid-cols-[auto_minmax(0,1fr)] md:items-center md:justify-items-start md:gap-9">
+        <ScoreRing score={score} color={BAND_COLOR[scoreBand(score).tone]} />
+        <div className="space-y-3.5">
+          <p className="label-caps">Match score</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <BandBadge score={score} className="h-7 px-2.5 text-[13px]" />
             <Badge variant="outline">Confidence: {humanize(a.confidence ?? "unknown")}</Badge>
             {breakdown.narrative?.source ? (
-              <Badge variant="outline" className="gap-1">
-                <Sparkles className="size-3" aria-hidden />
+              <Badge variant="outline">
+                <Sparkles aria-hidden />
                 {breakdown.narrative.source === "llm" ? "Explanation written by AI" : "Explanation from templates"}
               </Badge>
             ) : null}
           </div>
+          {a.summary ? <p className="max-w-2xl text-base leading-relaxed text-pretty">{a.summary}</p> : null}
           {breakdown.confidence_reasons.length ? (
             <ul className="list-disc pl-5 text-xs text-muted-foreground">
               {breakdown.confidence_reasons.map((r) => <li key={r}>{r}</li>)}
@@ -126,7 +113,7 @@ function ScoreHero({ a }: { a: AnalysisDetailResponse }) {
               Some optional steps were skipped ({a.degraded_steps.map(humanize).join(", ")}); the score itself is unaffected.
             </p>
           ) : null}
-          <p className="text-xs text-muted-foreground">
+          <p className="text-[12.5px] text-muted-foreground">
             {breakdown.disclaimer ??
               "An estimate of keyword and evidence alignment between this resume and this job description - not a hiring decision."}
           </p>
@@ -146,16 +133,18 @@ function Components({ a }: { a: AnalysisDetailResponse }) {
         <CardDescription>Each part is scored from 0 to 100, then weighted. Parts that don&apos;t apply are left out.</CardDescription>
       </CardHeader>
       <CardContent>
-        <HBarChart
-          ariaLabel="Score for each part of the analysis, out of 100"
-          max={100}
-          data={components.map((c) => ({
-            label: c.label,
-            value: c.evaluable && c.score !== null ? Math.round(c.score * 100) : null,
-            hint: c.evaluable
-              ? `Weight ${Math.round(c.effective_weight)}%${c.note ? ` · ${c.note}` : ""}`
-              : (c.note ?? "Not assessed"),
-          }))}
+        <ScoreMeters
+          data={components.map((c) => {
+            const value = c.evaluable && c.score !== null ? Math.round(c.score * 100) : null;
+            return {
+              key: c.key,
+              label: c.label,
+              weight: `${Math.round(c.effective_weight)}%`,
+              value,
+              color: BAND_COLOR[scoreBand(value ?? 0).tone],
+              note: c.note,
+            };
+          })}
         />
       </CardContent>
     </Card>
@@ -170,15 +159,15 @@ function SkillRow({ s }: { s: SkillMatchResponse }) {
       <div className="flex flex-wrap items-center gap-2">
         <Icon className={cn("size-4 shrink-0", info.textClass)} aria-hidden />
         <span className="font-medium">{s.skill}</span>
-        <Badge variant="outline" className="font-normal">{info.label}</Badge>
+        <Badge variant="outline">{info.label}</Badge>
         {s.method !== "none" ? <span className="text-xs text-muted-foreground">{METHOD[s.method] ?? s.method}</span> : null}
       </div>
       {s.explanation ? <p className="mt-1 pl-6 text-sm text-muted-foreground">{s.explanation}</p> : null}
       {s.evidence.length ? (
         <ul className="mt-2 space-y-1.5 pl-6">
           {s.evidence.slice(0, 3).map((e, i) => (
-            <li key={i} className="border-l-2 pl-3 text-sm">
-              <q className="italic">{e.quote}</q>
+            <li key={i} className="quote-box">
+              <q>{e.quote}</q>
               <span className="ml-1 text-xs text-muted-foreground">
                 {[e.section_type ? humanize(e.section_type) : null, e.page ? `page ${e.page}` : null]
                   .filter(Boolean)
@@ -244,7 +233,7 @@ function Narrative({ a }: { a: AnalysisDetailResponse }) {
           <ul className="space-y-3 text-sm">
             {strengths.map((p, i) => (
               <li key={i} className="flex gap-2">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+                <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-success" aria-hidden />
                 <div>
                   {p.point}
                   {p.evidence_quote ? <q className="mt-1 block text-xs text-muted-foreground italic">{p.evidence_quote}</q> : null}
@@ -260,10 +249,10 @@ function Narrative({ a }: { a: AnalysisDetailResponse }) {
           <ul className="space-y-3 text-sm">
             {improvements.map((p, i) => (
               <li key={i} className="flex gap-2">
-                <Target className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                <ArrowUpRight className="mt-0.5 size-4.5 shrink-0 text-brand" aria-hidden />
                 <div>
                   {p.point}
-                  {p.related_skill ? <Badge variant="outline" className="ml-2 font-normal">{p.related_skill}</Badge> : null}
+                  {p.related_skill ? <Badge variant="outline" className="ml-2">{p.related_skill}</Badge> : null}
                 </div>
               </li>
             ))}
@@ -281,20 +270,25 @@ function GapsAndRecommendations({ a }: { a: AnalysisDetailResponse }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle>Gaps</CardTitle>
-          <CardDescription>In the order we suggest working on them.</CardDescription>
+          <CardTitle>Gaps to close, in order</CardTitle>
+          <CardDescription>Start at the top; these matter most for this job.</CardDescription>
         </CardHeader>
         <CardContent>
           {gaps.length === 0 ? <p className="text-sm text-muted-foreground">No gaps found.</p> : null}
           <ol className="space-y-3">
-            {gaps.map((g) => (
-              <li key={`${g.skill}-${g.gap_type}`} className="text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{g.skill}</span>
-                  <Badge variant="outline" className="font-normal">{humanize(g.gap_type)}</Badge>
-                  <span className="text-xs text-muted-foreground">{humanize(g.priority)} priority</span>
+            {gaps.map((g, i) => (
+              <li key={`${g.skill}-${g.gap_type}`} className="flex gap-2.5 text-sm">
+                <span className="grid size-5 shrink-0 place-items-center rounded-md bg-muted font-mono text-[11px]" aria-hidden>
+                  {i + 1}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{g.skill}</span>
+                    <Badge variant="outline">{humanize(g.gap_type)}</Badge>
+                    <span className="text-xs text-muted-foreground">{humanize(g.priority)} priority</span>
+                  </div>
+                  {g.why_it_matters ? <p className="mt-0.5 text-muted-foreground">{g.why_it_matters}</p> : null}
                 </div>
-                {g.why_it_matters ? <p className="mt-0.5 text-muted-foreground">{g.why_it_matters}</p> : null}
               </li>
             ))}
           </ol>
@@ -314,7 +308,7 @@ function GapsAndRecommendations({ a }: { a: AnalysisDetailResponse }) {
               <li key={i} className="text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{r.title}</span>
-                  <Badge variant="outline" className="font-normal">{humanize(r.category)}</Badge>
+                  <Badge variant="outline">{humanize(r.category)}</Badge>
                   <span className="text-xs text-muted-foreground">{humanize(r.priority)} priority</span>
                 </div>
                 <p className="mt-0.5 text-muted-foreground">{r.detail}</p>
@@ -338,7 +332,7 @@ function AtsChecks({ a }: { a: AnalysisDetailResponse }) {
         <CardDescription>{passed} of {checks.length} checks passed.</CardDescription>
       </CardHeader>
       <CardContent>
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid gap-2.5">
           {checks.map((c) => (
             <li key={c.key} className="flex gap-2 text-sm">
               {c.passed ? (
@@ -362,7 +356,7 @@ function AtsChecks({ a }: { a: AnalysisDetailResponse }) {
 function Reproducibility({ a }: { a: AnalysisDetailResponse }) {
   const r = a.reproducibility;
   return (
-    <details className="rounded-lg border p-4 text-sm">
+    <details className="rounded-xl border bg-card p-5 text-sm">
       <summary className="cursor-pointer font-medium">How this was calculated</summary>
       <dl className="mt-3 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
         {[
@@ -417,12 +411,13 @@ export function AnalysisDetailView({ params }: { params: Promise<{ id: string }>
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/analyses"><ArrowLeft aria-hidden /> Analyses</Link>
       </Button>
       <PageHeader
+        eyebrow={`Analysis · ${formatDate(a.completed_at ?? a.created_at, true)}`}
         title={analysisTitle(a.documents)}
-        description={`${resumeLabel(a.documents)} · ${formatDate(a.created_at, true)}`}
+        description={`Compared with ${resumeLabel(a.documents)}`}
         actions={
           <>
             {a.status === "completed" ? (
@@ -430,7 +425,7 @@ export function AnalysisDetailView({ params }: { params: Promise<{ id: string }>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="outline">
-                      <Download aria-hidden /> Report <ChevronDown aria-hidden />
+                      <Download aria-hidden /> Download report <ChevronDown aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -442,6 +437,11 @@ export function AnalysisDetailView({ params }: { params: Promise<{ id: string }>
                 <Button variant="outline" disabled={acting} onClick={() => act(() => analyses.rerun(a.id), "Started a fresh analysis.")}>
                   <RefreshCw aria-hidden /> Rerun
                 </Button>
+                {a.gaps.length ? (
+                  <Button asChild>
+                    <Link href={`/analyses/${a.id}/skill-gaps`}>Build roadmap</Link>
+                  </Button>
+                ) : null}
               </>
             ) : null}
             <ConfirmButton
@@ -483,11 +483,13 @@ export function AnalysisDetailView({ params }: { params: Promise<{ id: string }>
       {a.status === "completed" ? (
         <>
           <ScoreHero a={a} />
-          <div className="grid gap-6 xl:grid-cols-2">
-            <Components a={a} />
-            <AtsChecks a={a} />
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+            <div className="space-y-6">
+              <Components a={a} />
+              <AtsChecks a={a} />
+            </div>
+            <Skills a={a} />
           </div>
-          <Skills a={a} />
           <Narrative a={a} />
           <GapsAndRecommendations a={a} />
           <Reproducibility a={a} />

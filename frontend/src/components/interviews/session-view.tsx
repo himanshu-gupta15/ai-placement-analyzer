@@ -44,7 +44,7 @@ function Feedback({
   retrying: boolean;
 }) {
   return (
-    <li className="rounded-lg border p-4 text-sm">
+    <li className="rounded-xl border bg-card p-4 text-sm">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">Q{item.order_index + 1}</span>
         {item.kind === "follow_up" ? <Badge variant="secondary">Follow-up</Badge> : null}
@@ -195,7 +195,7 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/interviews"><ArrowLeft aria-hidden /> Mock interviews</Link>
       </Button>
       <PageHeader
@@ -250,7 +250,7 @@ export function SessionView({ params }: { params: Promise<{ id: string }> }) {
 
       {active && current ? (
         <Card>
-          <form onSubmit={submit}>
+          <form onSubmit={submit} className="flex flex-col gap-(--card-spacing)">
             <CardHeader>
               <CardDescription className="flex flex-wrap items-center gap-2">
                 <span>Question {current.order_index + 1}</span>

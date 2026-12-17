@@ -130,7 +130,7 @@ export function SkillGapsView({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href={`/analyses/${id}`}><ArrowLeft aria-hidden /> Analysis</Link>
       </Button>
       <PageHeader

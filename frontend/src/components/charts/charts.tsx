@@ -2,7 +2,7 @@
 
 /**
  * Charts follow the dataviz method: one series per chart in the validated
- * series-1 blue, status colors only for status (always with icon + label),
+ * series-1 cobalt, status colors only for status (always with icon + label),
  * thin marks with rounded data ends, recessive grid, hover tooltips, and a
  * data table for every chart.
  */
@@ -10,12 +10,12 @@
 import { CheckCircle2, CircleHelp, CircleMinus, XCircle, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   LabelList,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -180,7 +180,7 @@ export function TrendChart({
     <figure aria-label={ariaLabel}>
       <div className="h-56" role="img" aria-label={ariaLabel}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={data} margin={{ top: 16, right: 32, bottom: 4, left: 0 }}>
+          <AreaChart data={data} margin={{ top: 16, right: 32, bottom: 4, left: 0 }}>
             <CartesianGrid vertical={false} stroke={GRID} strokeWidth={1} />
             <XAxis dataKey="x" tick={{ fill: INK2, fontSize: 11 }} axisLine={{ stroke: "var(--viz-axis)" }} tickLine={false} />
             <YAxis domain={[0, max]} width={32} tick={{ fill: INK2, fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -196,14 +196,16 @@ export function TrendChart({
                 );
               }}
             />
-            <Line
-              type="monotone"
+            <Area
+              type="linear"
               dataKey="y"
+              fill={SERIES}
+              fillOpacity={0.07}
               stroke={SERIES}
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
-              dot={{ r: 4, fill: SERIES, stroke: "var(--card)", strokeWidth: 2 }}
+              dot={{ r: 3.5, fill: "var(--card)", fillOpacity: 1, stroke: SERIES, strokeWidth: 2 }}
               activeDot={{ r: 6, fill: SERIES, stroke: "var(--card)", strokeWidth: 2 }}
               isAnimationActive={false}
             >
@@ -219,8 +221,8 @@ export function TrendChart({
                   ) : null
                 }
               />
-            </Line>
-          </LineChart>
+            </Area>
+          </AreaChart>
         </ResponsiveContainer>
       </div>
       <DataTable
@@ -229,6 +231,37 @@ export function TrendChart({
         rows={data.map((d) => [d.title ?? d.x, d.y])}
       />
     </figure>
+  );
+}
+
+export interface MeterDatum {
+  key: string;
+  label: string;
+  weight: string;
+  value: number | null; // null = not assessed
+  color: string;
+  note?: string | null;
+}
+
+/** Labelled meters out of 100; every value is written out, so no table is needed. */
+export function ScoreMeters({ data }: { data: MeterDatum[] }) {
+  return (
+    <ul className="space-y-4">
+      {data.map((d) => (
+        <li key={d.key}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13.5px]">
+            <span>
+              {d.label} <span className="text-muted-foreground">· {d.weight}</span>
+            </span>
+            <span className="shrink-0 font-mono text-[12.5px] tabular-nums">{d.value ?? "Not assessed"}</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded bg-muted" aria-hidden>
+            {d.value ? <div className="h-full rounded" style={{ width: `${d.value}%`, background: d.color }} /> : null}
+          </div>
+          {d.note ? <p className="mt-1 text-xs text-muted-foreground">{d.note}</p> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -258,7 +291,7 @@ export function StatusBar({ counts }: { counts: Record<string, number> }) {
   if (!total) return null;
   return (
     <figure aria-label="Skills by match status">
-      <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden>
+      <div className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full" aria-hidden>
         {entries.map((e) => (
           <div
             key={e.key}

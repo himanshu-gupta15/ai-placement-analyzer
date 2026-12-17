@@ -309,7 +309,7 @@ export function JobDetailView({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/jobs"><ArrowLeft aria-hidden /> Job descriptions</Link>
       </Button>
       <PageHeader

@@ -17,7 +17,7 @@ export function ThemeToggle({ onChange }: { onChange?: (theme: "light" | "dark" 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="Change theme">
+        <Button variant="outline" size="icon" aria-label="Change theme">
           <Sun className="dark:hidden" aria-hidden />
           <Moon className="hidden dark:block" aria-hidden />
         </Button>

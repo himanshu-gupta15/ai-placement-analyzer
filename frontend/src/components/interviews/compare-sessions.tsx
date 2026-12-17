@@ -19,7 +19,7 @@ export function CompareSessionsView() {
     enabled: ids.length >= 2,
   });
   const back = (
-    <Button asChild variant="ghost" size="sm" className="-ml-2">
+    <Button asChild variant="ghost" size="sm" className="-ml-3">
       <Link href="/interviews"><ArrowLeft aria-hidden /> Mock interviews</Link>
     </Button>
   );

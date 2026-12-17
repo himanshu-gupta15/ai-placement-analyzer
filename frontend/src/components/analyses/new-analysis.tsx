@@ -90,7 +90,7 @@ export function NewAnalysisView() {
 
   return (
     <div className="space-y-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
+      <Button asChild variant="ghost" size="sm" className="-ml-3">
         <Link href="/analyses"><ArrowLeft aria-hidden /> Analyses</Link>
       </Button>
       <PageHeader title="New analysis" />

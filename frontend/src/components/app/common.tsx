@@ -30,10 +30,12 @@ import { errorMessage } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
 export function PageHeader({
+  eyebrow,
   title,
   description,
   actions,
 }: {
+  eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
@@ -41,9 +43,10 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-balance">{title}</h1>
+        {eyebrow ? <p className="label-caps mb-2">{eyebrow}</p> : null}
+        <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.025em] text-balance">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
+          <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -63,11 +66,11 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-14 text-center">
-      <div className="mb-3 rounded-full bg-muted p-3">
-        <Icon className="size-6 text-muted-foreground" aria-hidden />
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-card px-6 py-14 text-center">
+      <div className="mb-3 rounded-lg border bg-card p-2.5">
+        <Icon className="size-5 text-muted-foreground" aria-hidden />
       </div>
-      <h2 className="text-base font-medium">{title}</h2>
+      <h2 className="text-[15px] font-semibold">{title}</h2>
       {description ? (
         <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
       ) : null}
@@ -103,23 +106,32 @@ export function LoadingBlock({ rows = 3, className }: { rows?: number; className
   );
 }
 
-const STATUS: Record<string, { label: string; icon: LucideIcon; className: string; spin?: boolean }> = {
-  uploaded: { label: "Uploaded", icon: CircleDashed, className: "text-muted-foreground" },
-  pending: { label: "Queued", icon: CircleDashed, className: "text-muted-foreground" },
-  processing: { label: "Processing", icon: Loader2, className: "text-primary", spin: true },
-  completed: { label: "Ready", icon: CheckCircle2, className: "text-success" },
-  failed: { label: "Failed", icon: XCircle, className: "text-destructive" },
-  active: { label: "In progress", icon: Loader2, className: "text-primary" },
-  abandoned: { label: "Abandoned", icon: XCircle, className: "text-muted-foreground" },
+/** Tinted pill styles. Always used with an icon or a word, never colour alone. */
+export const TINT = {
+  good: "border-success/20 bg-success/8 text-success",
+  warning: "border-warning/20 bg-warning/8 text-warning",
+  critical: "border-destructive/20 bg-destructive/8 text-destructive",
+  brand: "border-brand/20 bg-brand/8 text-brand",
+  neutral: "border-border text-muted-foreground",
+} as const;
+
+const STATUS: Record<string, { label: string; icon: LucideIcon; tint: keyof typeof TINT; spin?: boolean }> = {
+  uploaded: { label: "Uploaded", icon: CircleDashed, tint: "neutral" },
+  pending: { label: "Queued", icon: CircleDashed, tint: "neutral" },
+  processing: { label: "Processing", icon: Loader2, tint: "brand", spin: true },
+  completed: { label: "Ready", icon: CheckCircle2, tint: "good" },
+  failed: { label: "Failed", icon: XCircle, tint: "critical" },
+  active: { label: "In progress", icon: CircleDashed, tint: "brand" },
+  abandoned: { label: "Abandoned", icon: XCircle, tint: "neutral" },
 };
 
 /** Status with an icon and a word: color never carries the meaning alone. */
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
-  const info = STATUS[status] ?? { label: status, icon: CircleDashed, className: "" };
+  const info = STATUS[status] ?? { label: status, icon: CircleDashed, tint: "neutral" as const };
   const Icon = info.icon;
   return (
-    <Badge variant="outline" className="gap-1 font-normal">
-      <Icon className={cn("size-3.5", info.className, info.spin && "animate-spin")} aria-hidden />
+    <Badge variant="outline" className={TINT[info.tint]}>
+      <Icon className={cn(info.spin && "animate-spin")} aria-hidden />
       {label ?? info.label}
     </Badge>
   );

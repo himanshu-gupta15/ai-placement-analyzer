@@ -40,7 +40,7 @@ export function CompareView() {
   });
 
   const back = (
-    <Button asChild variant="ghost" size="sm" className="-ml-2">
+    <Button asChild variant="ghost" size="sm" className="-ml-3">
       <Link href="/analyses"><ArrowLeft aria-hidden /> Analyses</Link>
     </Button>
   );

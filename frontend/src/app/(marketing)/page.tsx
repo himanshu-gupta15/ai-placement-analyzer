@@ -3,14 +3,12 @@ import {
   BarChart3,
   CheckCircle2,
   CircleMinus,
-  FileSearch,
   FileText,
   Lock,
   Map as MapIcon,
   MessageSquare,
   Quote,
   ShieldCheck,
-  Target,
   XCircle,
 } from "lucide-react";
 import type { Metadata } from "next";
@@ -20,6 +18,7 @@ import { Suspense } from "react";
 import { Logo } from "@/components/app/logo";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { DeletedNotice } from "@/components/marketing/deleted-notice";
+import { ScoreRing } from "@/components/charts/score-ring";
 import { Reveal } from "@/components/marketing/reveal";
 import { Button } from "@/components/ui/button";
 
@@ -30,10 +29,10 @@ export const metadata: Metadata = {
 };
 
 const STEPS = [
-  { icon: FileText, title: "Upload your resume", text: "PDF or DOCX. We extract sections, skills, experience and projects." },
-  { icon: FileSearch, title: "Add a job description", text: "Paste it or upload it. Requirements are extracted and stay editable." },
-  { icon: BarChart3, title: "Get your analysis", text: "A score from fixed rules, with quotes from your resume as evidence." },
-  { icon: Target, title: "Close the gaps", text: "A roadmap for missing skills and interview practice for the role." },
+  { title: "Upload your resume", text: "PDF or DOCX. We extract sections, skills, experience and projects." },
+  { title: "Add a job description", text: "Paste it or upload it. Requirements are extracted and stay editable." },
+  { title: "Get your analysis", text: "A score from fixed rules, with quotes from your resume as evidence." },
+  { title: "Close the gaps", text: "A roadmap for missing skills and interview practice for the role." },
 ];
 
 const FEATURES = [
@@ -68,31 +67,37 @@ const FAQ = [
   },
 ];
 
+const H2 = "text-3xl leading-[1.15] font-semibold tracking-[-0.03em] text-balance md:text-4xl";
+const WRAP = "mx-auto w-full max-w-[1160px] px-4 sm:px-8";
+
 function ExampleCard() {
   const rows = [
     { skill: "Python", status: "Matched", icon: CheckCircle2, tone: "text-success", quote: "Built a FastAPI service handling 2k requests/min" },
-    { skill: "PostgreSQL", status: "Partial", icon: CircleMinus, tone: "text-warning", quote: "Listed under Skills only" },
+    { skill: "PostgreSQL", status: "Partial · listed only", icon: CircleMinus, tone: "text-warning", quote: null },
     { skill: "Kubernetes", status: "Missing", icon: XCircle, tone: "text-destructive", quote: null },
   ];
   return (
-    <figure className="rounded-2xl border bg-card p-5 shadow-sm">
-      <figcaption className="mb-4 flex items-center justify-between text-xs text-muted-foreground">
-        <span className="font-medium tracking-wide uppercase">Illustrative example</span>
-        <span>Not real user data</span>
+    <figure className="rounded-2xl border bg-card p-6 shadow-[0_1px_2px_rgb(9_9_11/0.04),0_24px_48px_-16px_rgb(9_9_11/0.12)]">
+      <figcaption className="mb-4.5 flex items-center justify-between gap-3">
+        <span className="label-caps">Illustrative example</span>
+        <span className="text-xs text-muted-foreground">Not real user data</span>
       </figcaption>
-      <div className="flex items-end gap-3">
-        <span className="text-5xl font-semibold tabular-nums">72</span>
-        <span className="pb-1.5 text-muted-foreground">/100 · partial match</span>
+      <div className="flex items-center gap-4.5 border-b pb-5">
+        <ScoreRing score={72} color="var(--viz-warning)" size={84} />
+        <div>
+          <p className="font-semibold">Partial match</p>
+          <p className="mt-1 text-[13.5px] text-muted-foreground">Backend Engineer · 8 required skills checked</p>
+        </div>
       </div>
-      <ul className="mt-5 space-y-3">
+      <ul className="divide-y">
         {rows.map((r) => (
-          <li key={r.skill} className="text-sm">
+          <li key={r.skill} className="py-3.5 text-sm last:pb-0">
             <div className="flex items-center gap-2">
               <r.icon className={`size-4 ${r.tone}`} aria-hidden />
               <span className="font-medium">{r.skill}</span>
-              <span className="text-xs text-muted-foreground">{r.status}</span>
+              <span className={`ml-auto text-xs ${r.tone}`}>{r.status}</span>
             </div>
-            {r.quote ? <q className="mt-0.5 block border-l-2 pl-3 text-xs text-muted-foreground italic">{r.quote}</q> : null}
+            {r.quote ? <q className="mt-2 block pl-6 text-[13px] text-muted-foreground">{r.quote}</q> : null}
           </li>
         ))}
       </ul>
@@ -102,99 +107,102 @@ function ExampleCard() {
 
 export default function LandingPage() {
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col bg-card">
       <Suspense fallback={null}>
         <DeletedNotice />
       </Suspense>
       {/* 1. Navigation */}
-      <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+      <header className="sticky top-0 z-40 border-b bg-card/85 backdrop-blur">
+        <div className={`${WRAP} flex h-16 items-center gap-7`}>
           <Logo />
-          <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
-            <a href="#how" className="hidden px-2 text-sm text-muted-foreground hover:text-foreground sm:inline">How it works</a>
-            <a href="#pricing" className="hidden px-2 text-sm text-muted-foreground hover:text-foreground sm:inline">Pricing</a>
-            <ThemeToggle />
+          <nav aria-label="Main" className="hidden gap-6 text-sm text-muted-foreground lg:flex">
+            <a href="#how" className="hover:text-foreground">How it works</a>
+            <a href="#scoring" className="hover:text-foreground">Scoring</a>
+            <a href="#pricing" className="hover:text-foreground">Pricing</a>
+            <a href="#faq" className="hover:text-foreground">FAQ</a>
+          </nav>
+          <div className="ml-auto flex items-center gap-1 sm:gap-2">
+            <span className="hidden sm:block"><ThemeToggle /></span>
             <Button asChild variant="ghost" size="sm"><Link href="/login">Log in</Link></Button>
             <Button asChild size="sm"><Link href="/register">Get started</Link></Button>
-          </nav>
+          </div>
         </div>
       </header>
 
       <main id="main" className="flex-1">
         {/* 2. Hero */}
-        <section className="mx-auto grid max-w-6xl gap-12 px-4 py-16 md:grid-cols-2 md:items-center md:py-24">
-          <Reveal>
-            <p className="mb-3 inline-flex rounded-full border px-3 py-1 text-xs text-muted-foreground">Free during beta</p>
-            <h1 className="text-4xl font-semibold tracking-tight text-balance md:text-5xl">
-              Know how your resume matches the job, and prove it.
-            </h1>
-            <p className="mt-4 max-w-xl text-lg text-muted-foreground text-pretty">
-              Upload a resume and a job description. Get a match score backed by quotes from your own resume, a plan
-              for the skills you&apos;re missing, and interview practice for the role.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg"><Link href="/register">Analyse my resume <ArrowRight aria-hidden /></Link></Button>
-              <Button asChild size="lg" variant="outline"><a href="#how">See how it works</a></Button>
-            </div>
-          </Reveal>
-          <Reveal delay={0.1}>
-            <ExampleCard />
-          </Reveal>
-        </section>
-
-        {/* 3. Problem */}
-        <section className="border-y bg-muted/40">
-          <div className="mx-auto max-w-3xl px-4 py-16 text-center">
+        <section className="bg-[radial-gradient(1000px_420px_at_70%_0%,color-mix(in_srgb,var(--brand)_10%,transparent),transparent_70%)]">
+          <div className={`${WRAP} grid gap-12 py-16 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-center lg:gap-16 lg:py-24`}>
             <Reveal>
-              <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">A number alone doesn&apos;t help you improve</h2>
-              <p className="mt-4 text-muted-foreground text-pretty">
-                Most resume checkers give you a score and a list of keywords. You can&apos;t see why, and you can&apos;t
-                tell whether the skill you listed actually counts. We show the evidence behind every point, so you know
-                exactly what to fix.
+              <p className="inline-flex h-7 items-center gap-2 rounded-full border bg-card pr-3 pl-1.5 text-[12.5px]">
+                <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">Beta</span>
+                Free while in beta
               </p>
+              <h1 className="mt-5.5 text-[40px] leading-[1.06] font-semibold tracking-[-0.045em] text-balance md:text-[58px] md:leading-[1.04]">
+                Know how your resume matches the job, and prove it.
+              </h1>
+              <p className="mt-5.5 max-w-[520px] text-lg leading-relaxed text-muted-foreground text-pretty">
+                Upload a resume and a job description. Get a match score backed by quotes from your own resume, a plan
+                for the skills you&apos;re missing, and interview practice for the role.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-2.5">
+                <Button asChild size="lg"><Link href="/register">Analyse my resume <ArrowRight aria-hidden /></Link></Button>
+                <Button asChild size="lg" variant="outline"><a href="#how">See how it works</a></Button>
+              </div>
+              <p className="mt-5.5 text-[13px] text-muted-foreground">
+                PDF or DOCX · Score from fixed rules · Delete your data any time
+              </p>
+            </Reveal>
+            <Reveal delay={0.1}>
+              <ExampleCard />
             </Reveal>
           </div>
         </section>
 
-        {/* 4. How it works */}
-        <section id="how" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 md:py-24">
-          <h2 className="text-center text-2xl font-semibold tracking-tight md:text-3xl">How it works</h2>
-          <ol className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map((s, i) => (
-              <li key={s.title}>
-                <Reveal delay={i * 0.05} className="h-full rounded-xl border p-5">
-                  <span className="text-xs text-muted-foreground">Step {i + 1}</span>
-                  <s.icon className="mt-2 size-6 text-primary" aria-hidden />
-                  <h3 className="mt-3 font-medium">{s.title}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{s.text}</p>
-                </Reveal>
-              </li>
-            ))}
-          </ol>
+        {/* 3. How it works */}
+        <section id="how" className="scroll-mt-16 border-t">
+          <div className={`${WRAP} py-16 md:py-22`}>
+            <p className="label-caps">How it works</p>
+            <h2 className={`${H2} mt-3 max-w-2xl`}>A number alone doesn&apos;t help you improve. Evidence does.</h2>
+            <p className="mt-4 max-w-2xl text-muted-foreground text-pretty">
+              Most resume checkers give you a score and a list of keywords. We show the evidence behind every point, so
+              you know exactly what to fix.
+            </p>
+            <ol className="mt-12 grid gap-x-6 border-t border-foreground sm:grid-cols-2 lg:grid-cols-4">
+              {STEPS.map((s, i) => (
+                <li key={s.title} className="pt-5 pb-4">
+                  <span className="font-mono text-xs text-muted-foreground" aria-hidden>0{i + 1}</span>
+                  <h3 className="mt-2.5 font-semibold">{s.title}</h3>
+                  <p className="mt-1.5 text-sm leading-normal text-muted-foreground">{s.text}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
 
-        {/* 5. Features */}
-        <section className="border-t bg-muted/40">
-          <div className="mx-auto max-w-6xl px-4 py-16 md:py-24">
-            <h2 className="text-center text-2xl font-semibold tracking-tight md:text-3xl">Everything you need for one application</h2>
-            <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {FEATURES.map((f, i) => (
-                <li key={f.title}>
-                  <Reveal delay={i * 0.04} className="h-full rounded-xl border bg-card p-5">
-                    <f.icon className="size-6 text-primary" aria-hidden />
-                    <h3 className="mt-3 font-medium">{f.title}</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">{f.text}</p>
-                  </Reveal>
+        {/* 4. Features */}
+        <section className="border-y bg-background">
+          <div className={`${WRAP} py-16 md:py-22`}>
+            <h2 className={H2}>Everything for one application</h2>
+            <ul className="mt-10 grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-2 lg:grid-cols-3">
+              {FEATURES.map((f) => (
+                <li key={f.title} className="bg-card p-6.5">
+                  <span className="grid size-8.5 place-items-center rounded-[9px] border">
+                    <f.icon className="size-4" aria-hidden />
+                  </span>
+                  <h3 className="mt-4 text-[15px] font-semibold">{f.title}</h3>
+                  <p className="mt-1.5 text-sm leading-normal text-muted-foreground">{f.text}</p>
                 </li>
               ))}
             </ul>
           </div>
         </section>
 
-        {/* 6. Scoring transparency */}
-        <section className="mx-auto grid max-w-6xl gap-10 px-4 py-16 md:grid-cols-2 md:items-center md:py-24">
+        {/* 5. Scoring transparency */}
+        <section id="scoring" className={`${WRAP} grid scroll-mt-16 gap-10 py-16 md:grid-cols-2 md:items-center md:gap-16 md:py-22`}>
           <Reveal>
-            <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">A score that is calculated, not invented</h2>
+            <p className="label-caps mb-3">Scoring</p>
+            <h2 className={H2}>A score that is calculated, not invented</h2>
             <p className="mt-4 text-muted-foreground">
               The score comes from fixed rules: a skill counts fully only when your experience or projects show it, and
               half when it is only listed. The same resume and job always get the same score, and every analysis records
@@ -206,7 +214,7 @@ export default function LandingPage() {
           </Reveal>
           <Reveal delay={0.1}>
             <table className="w-full text-sm">
-              <caption className="mb-2 text-left text-xs text-muted-foreground">Default weights (out of 100)</caption>
+              <caption className="label-caps mb-2 text-left">Default weights (out of 100)</caption>
               <tbody className="tabular-nums">
                 {[
                   ["Required skills", 40],
@@ -217,8 +225,8 @@ export default function LandingPage() {
                   ["ATS readability", 5],
                 ].map(([label, weight]) => (
                   <tr key={label} className="border-b">
-                    <th scope="row" className="py-2 text-left font-normal">{label}</th>
-                    <td className="py-2 text-right">{weight}</td>
+                    <th scope="row" className="py-2.5 text-left font-normal">{label}</th>
+                    <td className="py-2.5 text-right font-mono text-[13px]">{weight}</td>
                   </tr>
                 ))}
               </tbody>
@@ -227,13 +235,13 @@ export default function LandingPage() {
           </Reveal>
         </section>
 
-        {/* 7. Privacy and security */}
-        <section className="border-y bg-muted/40">
-          <div className="mx-auto max-w-6xl px-4 py-16">
+        {/* 6. Privacy and security */}
+        <section className="border-y bg-background">
+          <div className={`${WRAP} py-16`}>
             <Reveal className="grid gap-8 md:grid-cols-[auto_1fr] md:items-start">
-              <Lock className="size-10 text-primary" aria-hidden />
+              <span className="grid size-11 place-items-center rounded-[10px] border bg-card"><Lock className="size-5" aria-hidden /></span>
               <div>
-                <h2 className="text-2xl font-semibold tracking-tight">Your documents stay yours</h2>
+                <h2 className="text-2xl font-semibold tracking-[-0.025em]">Your documents stay yours</h2>
                 <ul className="mt-4 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
                   <li>Only your account can see your files and results.</li>
                   <li>Uploaded files are checked and treated as data, never as instructions.</li>
@@ -245,12 +253,12 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 8. Pricing */}
-        <section id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 md:py-24">
-          <h2 className="text-center text-2xl font-semibold tracking-tight md:text-3xl">Pricing</h2>
+        {/* 7. Pricing */}
+        <section id="pricing" className={`${WRAP} scroll-mt-16 py-16 md:py-22`}>
+          <h2 className={`${H2} text-center`}>Pricing</h2>
           <Reveal className="mx-auto mt-10 max-w-md rounded-2xl border p-6 text-center">
-            <p className="text-sm font-medium text-muted-foreground">Beta</p>
-            <p className="mt-2 text-5xl font-semibold">Free</p>
+            <p className="label-caps">Beta</p>
+            <p className="mt-2 text-5xl font-semibold tracking-[-0.04em]">Free</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Every feature, while we&apos;re in beta. Some actions have hourly limits. There are no paid plans yet; if that
               changes, we&apos;ll tell you before anything is charged.
@@ -259,10 +267,10 @@ export default function LandingPage() {
           </Reveal>
         </section>
 
-        {/* 9. FAQ */}
-        <section className="border-t bg-muted/40">
+        {/* 8. FAQ */}
+        <section id="faq" className="scroll-mt-16 border-t bg-background">
           <div className="mx-auto max-w-3xl px-4 py-16">
-            <h2 className="text-center text-2xl font-semibold tracking-tight md:text-3xl">Questions</h2>
+            <h2 className={`${H2} text-center`}>Questions</h2>
             <div className="mt-8 divide-y rounded-xl border bg-card">
               {FAQ.map((f) => (
                 <details key={f.q} className="group p-4">
@@ -274,18 +282,26 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* 10. Call to action */}
-        <section className="mx-auto max-w-6xl px-4 py-16 text-center md:py-24">
-          <Reveal>
-            <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">See where you stand for your next application</h2>
-            <p className="mt-3 text-muted-foreground">It takes a resume, a job description and about a minute.</p>
-            <Button asChild size="lg" className="mt-6"><Link href="/register">Get started free <ArrowRight aria-hidden /></Link></Button>
+        {/* 9. Call to action: always dark, in both themes */}
+        <section className="border-t">
+          <Reveal className={`${WRAP} py-16 md:py-22`}>
+            <div className="flex flex-wrap items-center justify-between gap-6 rounded-[20px] border border-white/10 bg-[#09090b] p-8 text-white md:p-14">
+              <div>
+                <h2 className="text-2xl font-semibold tracking-[-0.03em] text-balance md:text-[32px] md:leading-tight">
+                  See where you stand for your next application
+                </h2>
+                <p className="mt-2.5 text-zinc-400">It takes a resume, a job description and about a minute.</p>
+              </div>
+              <Button asChild size="lg" className="bg-white text-[#09090b] hover:bg-white/90">
+                <Link href="/register">Get started free</Link>
+              </Button>
+            </div>
           </Reveal>
         </section>
       </main>
 
       <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:justify-between">
+        <div className="mx-auto flex max-w-[1160px] flex-col gap-2 px-4 py-6 sm:px-8 text-xs text-muted-foreground sm:flex-row sm:justify-between">
           <span>Placement Analyzer · beta</span>
           <span>Scores are estimates of resume-to-job alignment, not hiring decisions.</span>
         </div>
