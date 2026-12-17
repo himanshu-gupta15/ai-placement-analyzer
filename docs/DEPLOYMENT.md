@@ -58,10 +58,11 @@ How to run the AI Placement Analyzer in production: the images, the managed serv
 | Backup and restore | `pg_dump -Fc` streamed into `pg_restore` on a scratch database | Row counts, pgvector 0.8.7, schema revision, vector sizes and HNSW indexes identical |
 | Workflows | `actionlint` 1.7.12 (with shellcheck), JSON-schema checks of workflows, Dependabot, `render.yaml` (Render's published schema) and `vercel.json` | Clean |
 | Deploy script | `.github/scripts/render-deploy.sh` against a local stub of the Render API | Live → exit 0; `pre_deploy_failed` → exit 1 |
-| OpenAI / Gemini | Contract tests: production factories, real SDKs, local stub server | 12 passed. **Not verified against the real services** (no credentials) |
+| OpenAI / Gemini | Contract tests: production factories, real SDKs, local stub server | 12 passed. Gemini was later checked on the live demo. **OpenAI is not verified against the real service** |
 | Free single-container mode | The real image limited to 512 MB and 0.1 CPU: in-container Redis, files in the database, fake AI providers | Acceptance 30/30; peak memory 392 MiB, no OOM; restart to first response 74 s; SIGTERM exits 0 |
 | Neon (free plan, PostgreSQL) | Migrations from the image to revision 0007 over its `channel_binding` URL; pgvector; TLS on the client connection | Passed |
-| Render, Vercel, managed services, real SMTP, real bucket | — | **Not done: no accounts connected** |
+| Live free demo | Vercel, one free Render service, Neon and Gemini, used through the public site | Sign-up, document processing, analysis, roadmap, download and account deletion passed. **Email delivery is not verified yet** |
+| Full production setup (`render.yaml`), managed Redis, real bucket | — | **Not done** |
 
 ## Images
 

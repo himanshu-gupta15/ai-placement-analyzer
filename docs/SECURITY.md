@@ -48,10 +48,10 @@ Each row was checked during the audit by reading the code and running the tests 
 
 - `script-src 'unsafe-inline'` is needed by Next.js's inline streaming payload without nonces. The real XSS defence is that no untrusted text is ever rendered as HTML.
 - The offline extractor (`LLM_PROVIDER=fake`) is heuristic; it can treat unusual phrases as skills. It is for development and tests, and production refuses it.
-- Live AI providers (OpenAI, Gemini) have not been called with real keys. The real client code is contract-tested against a local stub (structured output, invalid output, retries, auth errors with no key leak, embedding sizes). The manual check in [DEPLOYMENT.md](DEPLOYMENT.md#real-ai-provider-verification) must pass before go-live.
+- Gemini has been used with a real key on the live demo; OpenAI has not. The real client code for both is contract-tested against a local stub (structured output, invalid output, retries, auth errors with no key leak, embedding sizes). The manual check in [DEPLOYMENT.md](DEPLOYMENT.md#real-ai-provider-verification) must pass before going live with a new provider or model.
 - `FORWARDED_ALLOW_IPS=*` (needed on platforms such as Render, where only the platform proxy can reach the container) trusts `X-Forwarded-For` from that proxy. If the platform appends rather than replaces the header, a client could choose its own per-IP rate-limit bucket. Per-account lockout and per-user limits still apply. See [DEPLOYMENT.md](DEPLOYMENT.md#proxies-and-client-ips).
 - The worker serves `/metrics` only when `WORKER_METRICS_PORT` is set and the platform can reach it (a Render background worker cannot be scraped). There, job logs (each line carries `job_id`) and the API's queue gauges are the signal.
-- No live deployment has been made, so TLS, platform proxies and managed-service network rules are documented but not yet verified.
+- Only the free demo setup is live (Vercel, Render, Neon). The full production setup in `render.yaml`, with managed Redis and object storage, is documented but not yet verified on the real services.
 
 ## Reporting a vulnerability
 

@@ -1,6 +1,6 @@
 # AI Placement Analyzer — Architecture
 
-Status: Phases 1–10 complete (backend, advanced AI features, the Next.js frontend, hardening, and production deployment readiness). The application has not yet been deployed to a live environment; see [DEPLOYMENT.md](DEPLOYMENT.md).
+Status: Phases 1–10 complete (backend, advanced AI features, the Next.js frontend, hardening, and production deployment readiness). A free demo is live on Vercel, Render and Neon with Gemini; the full production setup (`render.yaml`) has not been deployed yet. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 1. Goals and non-goals
 

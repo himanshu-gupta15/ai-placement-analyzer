@@ -172,6 +172,17 @@ The e2e job writes a `.env` from `.env.example` with a random signing key that i
 | npm audit | 0 vulnerabilities |
 | Acceptance | 30/30 |
 | Playwright against the Docker frontend | 2/2 |
-| Real OpenAI / Gemini | **not run**: no credentials (contract tests only) |
+| Real OpenAI / Gemini | **not run** at the time: no credentials (contract tests only). Gemini was checked later, see below |
 
-The GitHub Actions workflows were checked with actionlint and their schemas, and the backend and e2e steps were run locally. They have not run on GitHub yet, because nothing has been pushed.
+The GitHub Actions workflows were checked with actionlint and their schemas, and the backend and e2e steps were run locally. They now run on GitHub for every pull request.
+
+### Live demo check (December 2026)
+
+Run through the public site with real Gemini (`gemini-3.5-flash-lite`, `gemini-embedding-001`) and a throwaway account, which was then deleted:
+
+| Check | Result |
+|---|---|
+| Sign-up and login | passed; the account was marked as verified by hand, because email sending was not configured yet |
+| Resume and job description processing | passed after two fixes: longer AI model names, and answers cut off by a low output limit. The second was confirmed with real Gemini locally, not by a new live run |
+| Analysis with an AI-written summary, roadmap, file download, account deletion | passed |
+| Real email delivery, PDF reports on the live site, OpenAI | **not verified yet** |
